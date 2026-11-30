@@ -7,6 +7,17 @@ export type PatchNote = { date: string; title: string; items: string[] };
 
 export const PATCH_NOTES: PatchNote[] = [
   {
+    date: "2026-11-30",
+    title: "The options book is live on testnet",
+    items: [
+      "Trade HYPE calls and puts on /trade: 5-minute, 15-minute, 1-hour and 1-day expiries, a few strikes either side of the price.",
+      "Every price in the chain is a real order resting onchain. Set your own price with a limit order, or take the best one with a market order.",
+      "Buy an option, or write one: you lock the strike in tUSDC and keep the premium. Close any time before expiry.",
+      "Each expiry settles on Hyperliquid's own 1-minute candle open. The price is final 10 minutes later, then Redeem pays you.",
+      "Free test tUSDC and gas are on the trade screen.",
+    ],
+  },
+  {
     date: "2026-11-07",
     title: "Climbers climb again on phones",
     items: [

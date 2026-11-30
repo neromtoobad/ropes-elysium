@@ -19,8 +19,8 @@ export const metadata: Metadata = {
 const STEPS: { when: string; what: string; detail: string; state: "done" | "next" | "later" }[] = [
   { when: "Oct 18, 2026", what: "Climb live on Elysium testnet", detail: "A round every live minute, struck and settled at Hyperliquid's candle open, checked in public.", state: "done" },
   { when: MAINNET_LABEL, what: "Elysium mainnet", detail: "Kinetiq's Hyperliquid L2 opened. ROPES keeps running on testnet while the book is built and reviewed.", state: "done" },
-  { when: "Dec 1, 2026", what: "The ROPES Book on testnet", detail: "An onchain options order book for HYPE: 5-minute to 1-day calls and puts, with a backstop vault quoting both sides.", state: "next" },
-  { when: "≈ Dec 7, 2026", what: "No keeper in the price path", detail: "Expiries settle from Hyperliquid's oracle through the HyperCore precompile.", state: "later" },
+  { when: "Nov 30, 2026", what: "The ROPES Book on testnet", detail: "An onchain options order book for HYPE: 5-minute to 1-day calls and puts, with a backstop vault quoting both sides.", state: "done" },
+  { when: "≈ Dec 7, 2026", what: "No keeper in the price path", detail: "Expiries settle from Hyperliquid's oracle through the HyperCore precompile.", state: "next" },
   { when: "Before real money", what: "Outside audit", detail: "The report is published before any real USDC touches the contracts.", state: "later" },
   { when: "ROPES mainnet", what: "The book on real USDC, with caps", detail: "Per-series and total caps at first. Buybacks and trading rewards start with real fees.", state: "later" },
   { when: "Announced on /token", what: "$ROPES fair launch", detail: "One pool on Elysium, no presale, liquidity locked forever.", state: "later" },

@@ -1,5 +1,5 @@
 # Quickstart
-> Play Climb, the one-minute game, in two minutes, with or without a wallet. The book opens December 1.
+> Play Climb, the one-minute game, in two minutes, with or without a wallet. The options book is live on /trade.
 
 ## Practice (no wallet)
 

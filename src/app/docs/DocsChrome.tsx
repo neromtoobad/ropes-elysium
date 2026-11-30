@@ -9,7 +9,7 @@ export function DocsHeader({ section }: { section: string }) {
         <SiteBar inset />
       </div>
       <div className="docs-banner">
-        <span className="dot" /> The options book opens on testnet <b>December 1</b>. Climb runs every minute now.{" "}
+        <span className="dot" /> The options book is <b>live on testnet</b>. Climb runs every minute.{" "}
         <Link href="/trade" className="docs-banner-link">See the book →</Link>
       </div>
     </header>

@@ -26,7 +26,7 @@ On Elysium testnet (chain 99801), at [playropes.xyz](https://playropes.xyz):
 
 ## What's coming
 
-- **Dec 1, 2026**: the order book opens on testnet, with 5-minute, 15-minute, 1-hour and 1-day HYPE series.
+- **Nov 30, 2026**: the order book went live on testnet, with 5-minute, 15-minute, 1-hour and 1-day HYPE series and the backstop vault quoting.
 - **About Dec 7**: expiries settle from the HyperCore oracle through the Elysium precompile, so no keeper sits in the price path.
 - **After an outside audit**: mainnet with real USDC, with caps at first.
 - **Then**: more markets (BTC, SOL, the 24/7 S&P), chosen by holder vote.

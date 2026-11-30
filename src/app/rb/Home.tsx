@@ -25,7 +25,7 @@ export default function Home({ rounds }: { rounds: number | null }) {
         <header className="hero">
           <span className="rb-pill">
             <i />
-            The book opens December 1 · testnet
+            The options book is live · testnet
           </span>
           <h1>
             Every minute
@@ -61,7 +61,7 @@ export default function Home({ rounds }: { rounds: number | null }) {
           ) : (
             <div className="loading rb-mono rb-faint">Reading Hyperliquid…</div>
           )}
-          <p className="note rb-mono rb-faint">Preview. Prices come from the vault&apos;s pricing model on the live Hyperliquid price until the onchain book opens on December 1.</p>
+          <p className="note rb-mono rb-faint">Model prices on the live Hyperliquid price (Black-Scholes, ±1%). The real bids and asks are on the trade screen, in the onchain book.</p>
         </section>
 
         <div className="rb-center gap">
