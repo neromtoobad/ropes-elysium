@@ -17,8 +17,11 @@ const addr = (v: string | undefined, fallback: string) => ((v ?? "").trim() || f
 /** Elysium testnet deployment of 26 Nov 2026 (contracts/deployments/elysium-testnet-book.json). */
 export const BOOK = addr(process.env.NEXT_PUBLIC_BOOK, "0xCB6d85D69c2011D9A0c76496f3fdDCa89bab8616");
 export const ORACLE = addr(process.env.NEXT_PUBLIC_BOOK_ORACLE, "0xFdEA1f8729F4b6f365F5D141A96183881eD8405c");
-/** Empty until the vault is deployed: the book still trades, nobody backstops it. */
-export const VAULT = ((process.env.NEXT_PUBLIC_VAULT ?? "").trim() || null) as `0x${string}` | null;
+/** Read-only batcher (contracts/src/book/BookLens.sol), 30 Nov 2026. */
+export const LENS = addr(process.env.NEXT_PUBLIC_BOOK_LENS, "0x5666069b38dAA9393503Dd4473150bAC632A0444");
+/** BackstopVault deployed 30 Nov 2026. Set NEXT_PUBLIC_VAULT to override or to "off" to run without it. */
+const vaultEnv = (process.env.NEXT_PUBLIC_VAULT ?? "").trim();
+export const VAULT = (vaultEnv === "off" ? null : vaultEnv || "0xA8450c95A5FF20DF40e64d3A1458A624B050D55F") as `0x${string}` | null;
 
 export const UNDERLYING = "HYPE";
 export const UNDERLYING_B32 = stringToHex(UNDERLYING, { size: 32 });

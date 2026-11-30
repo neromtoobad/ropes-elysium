@@ -3,7 +3,7 @@
   "deployedAt": "2026-11-26",
   "KeeperOracle": "0xFdEA1f8729F4b6f365F5D141A96183881eD8405c",
   "OptionsBook": "0xCB6d85D69c2011D9A0c76496f3fdDCa89bab8616",
-  "BackstopVault": null,
+  "BackstopVault": "0xA8450c95A5FF20DF40e64d3A1458A624B050D55F",
   "collateral_tUSDC": "0x46397dA50c05AfA43cBfcA712215eD1E02A9F57d",
   "owner": "0xD6B5Adf4eE823f5B77917022742f2CA0e239CF01",
   "operator_keeper": "0x1fABaEb15bcdf03f87A2821e46f182A401C9dD60",
@@ -11,5 +11,7 @@
   "makerFeeBps": 5,
   "takerFeeBps": 30,
   "minQty": 10,
-  "note": "BackstopVault not deployed yet: owner wallet needs ~0.0005 more testnet HYPE."
+  "note": "Vault owner = owner wallet, operator = keeper. Keeper seeds it with tUSDC on first run (VAULT_SEED_USDC, default 20000).",
+  "BackstopVault_deployedAt": "2026-11-30",
+  "BookLens": "0x5666069b38dAA9393503Dd4473150bAC632A0444"
 }

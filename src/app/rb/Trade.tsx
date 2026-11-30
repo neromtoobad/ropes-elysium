@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { formatEther, type Address } from "viem";
 import { EXPIRIES, chain, quote, countdown, secondsToExpiry, px, type Expiry } from "@/lib/options";
-import { kindOfExpiry, type SeriesQuote, type Level, type Kind } from "@/lib/book";
+import { KINDS, kindOfExpiry, type SeriesQuote, type Level, type Kind } from "@/lib/book";
 import type { ChainView, Position, OpenOrder } from "@/lib/bookRead";
 import { COLLATERAL, EXPLORER } from "@/lib/elysium";
 import { useAccount, connect, mintTestUsdc, gasBalance, collateralBalance, useHasWallet } from "@/app/wallet";
@@ -357,7 +357,10 @@ function useBook(kind: Book) {
       const j = (await r.json()) as ChainView;
       if (my !== tick.current) return;
       const nowS = Math.floor(Date.now() / 1000);
-      const mine = j.expiries.filter((e) => e.kind === (kind as Kind) && e.expiry - nowS > 60);
+      // An expiry on the hour is also a 15-minute and a 5-minute expiry: match by alignment, not by label.
+      const k = KINDS.find((x) => x.id === (kind as Kind))!;
+      const off = kind === "1d" ? 8 * 3600 : 0;
+      const mine = j.expiries.filter((e) => (e.expiry - off) % k.periodSec === 0 && e.expiry - nowS > 60);
       const best = mine[0]?.expiry ?? null;
       if (best && best !== j.expiry) {
         want.current = best;
