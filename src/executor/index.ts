@@ -16,6 +16,7 @@ import { manageTables } from "./tables";
 import { processPayouts, processWithdrawals } from "../lib/payments";
 import { startHealthServer } from "./health";
 import { refreshSigma } from "../lib/market";
+import { bookTick } from "./book";
 
 const TICK_MS = 1000;
 const log = (...a: unknown[]) => console.log(new Date().toISOString().slice(11, 19), ...a);
@@ -129,6 +130,10 @@ async function tick() {
 
   // 2.6 Re-measure volatility (hourly; a no-op every other tick).
   await refreshSigma();
+
+  // 2.7 The options book: roll series, post settlement prices, drive the vault.
+  //     After Climb's own work and self-limiting to :00–:50, so a strike is never late.
+  await bookTick(!idle);
 
   // 3. Enter the live window.
   if (!opened) return;

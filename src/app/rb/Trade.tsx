@@ -1,8 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { EXPIRIES, chain, row, countdown, secondsToExpiry, expiresAt, expiryOf, px, type Expiry, type ChainRow } from "@/lib/options";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { formatEther, type Address } from "viem";
+import { EXPIRIES, chain, quote, countdown, secondsToExpiry, px, type Expiry } from "@/lib/options";
+import { kindOfExpiry, type SeriesQuote, type Level, type Kind } from "@/lib/book";
+import type { ChainView, Position, OpenOrder } from "@/lib/bookRead";
+import { COLLATERAL, EXPLORER } from "@/lib/elysium";
+import { useAccount, connect, mintTestUsdc, gasBalance, collateralBalance, useHasWallet } from "@/app/wallet";
+import { buy, sell, write, buyBack, cancel, redeem, claim, explain } from "./bookTx";
 import { Nav, Footer, usePrice, useNow } from "./Chrome";
 
 type Side = "call" | "put";
@@ -11,48 +17,138 @@ interface Pick {
   strike: number;
   side: Side;
 }
+type Book = Exclude<Expiry, "1m">;
 
-/** Direction C, "Terminal": the trading screen. Book-shaped, priced by the vault's model until December 1. */
+/** One strike of the live chain: the call and put series, if listed, and the model's view. */
+interface Line {
+  strike: number;
+  call: SeriesQuote | null;
+  put: SeriesQuote | null;
+  delta: number;
+  above: number;
+  modelCall: number;
+  modelPut: number;
+}
+
+/**
+ * The trading screen, on the live onchain book (Elysium testnet). Every bid
+ * and ask is a real resting order: traders', or the backstop vault's, which
+ * quotes the series someone has open. Settles on Hyperliquid's price.
+ */
 export default function Trade() {
   const price = usePrice();
   const now = useNow();
   const bars = useCandles();
-  const [exp, setExp] = useState<Expiry>("15m");
+  const [exp, setExp] = useState<Book>("15m");
+  const book = useBook(exp);
   const [pick, setPick] = useState<Pick | null>(null);
   const [dir, setDir] = useState<Dir>("buy");
   const [kind, setKind] = useState<"limit" | "market">("limit");
   const [limit, setLimit] = useState<string | null>(null);
-  const [size, setSize] = useState("10");
+  const [size, setSize] = useState("1");
   const [view, setView] = useState<"chart" | "chain" | "both">("both");
+  const [account, setAccount] = useAccount();
+  const folio = usePortfolio(account);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string; tx?: string } | null>(null);
 
   const spot = price?.price ?? null;
   const sigma = price?.sigma ?? null;
-  const rows = useMemo(() => (spot && sigma ? chain(spot, exp, sigma, 11) : []), [spot, sigma, exp]);
+  const expiry = book.data?.expiry ?? null;
+  const secsLeft = expiry && now ? Math.max(0, expiry - Math.floor(now / 1000)) : exp ? (now ? secondsToExpiry(exp, now) : 0) : 0;
+  const live = !!book.data && book.data.series.length > 0;
 
-  // Default to the call just above the price; re-anchor when the expiry's strike grid changes.
+  const lines: Line[] = useMemo(() => {
+    if (!spot || !sigma) return [];
+    const minutes = Math.max(secsLeft, 1) / 60;
+    if (live) {
+      const by = new Map<number, Line>();
+      for (const s of book.data!.series) {
+        const q = quote(spot, s.strike, minutes, sigma);
+        const l = by.get(s.strike) ?? { strike: s.strike, call: null, put: null, delta: q.delta, above: q.above, modelCall: q.call, modelPut: q.put };
+        if (s.isCall) l.call = s;
+        else l.put = s;
+        by.set(s.strike, l);
+      }
+      return [...by.values()].sort((a, b) => b.strike - a.strike);
+    }
+    return chain(spot, exp, sigma, 9).map((r) => ({ strike: r.strike, call: null, put: null, delta: r.delta, above: r.above, modelCall: r.call, modelPut: r.put }));
+  }, [spot, sigma, secsLeft, live, book.data, exp]);
+
+  // Default to the call just above the price; re-anchor when the strike grid changes.
   useEffect(() => {
-    if (!spot || !rows.length) return;
-    if (pick && rows.some((r) => r.strike === pick.strike)) return;
-    const above = [...rows].reverse().find((r) => r.strike >= spot) ?? rows[0];
+    if (!spot || !lines.length) return;
+    if (pick && lines.some((r) => r.strike === pick.strike)) return;
+    const above = [...lines].reverse().find((r) => r.strike >= spot) ?? lines[0];
     setPick({ strike: above.strike, side: "call" });
-  }, [rows, spot, pick]);
+  }, [lines, spot, pick]);
 
-  const choose = (r: ChainRow, side: Side, d: Dir) => {
-    setPick({ strike: r.strike, side });
+  const line = pick ? lines.find((l) => l.strike === pick.strike) ?? null : null;
+  const series = line && pick ? (pick.side === "call" ? line.call : line.put) : null;
+  const fair = line && pick ? (pick.side === "call" ? line.modelCall : line.modelPut) : null;
+  const ask = series?.ask?.px ?? null;
+  const bid = series?.bid?.px ?? null;
+  useHot(series?.id ?? null);
+
+  const held = series ? folio.data?.positions.find((p) => p.id === series.id) : undefined;
+  const long = held?.long ?? 0;
+  const short = held?.short ?? 0;
+  const qty = Math.max(0, Number(size) || 0);
+  const livePx = dir === "buy" ? ask : bid;
+  const typedPx = limit === null ? null : Number(limit);
+  const usePx = kind === "market" ? livePx : (typedPx ?? livePx ?? (fair !== null ? Math.max(0.001, +fair.toFixed(3)) : null));
+
+  // What the button does, given the side and what the wallet already holds.
+  const action: { label: string; run: (() => Promise<string>) | null; why?: string } = (() => {
+    if (!account) return { label: "Connect wallet", run: null };
+    if (!series) return { label: live ? "Pick a listed strike" : "Listing this expiry…", run: null, why: live ? undefined : "The keeper lists series while someone has this page open. Give it a few seconds." };
+    if (secsLeft <= 0) return { label: "Expired", run: null };
+    if (!qty || qty < (book.data?.fees.minQty ?? 0.1)) return { label: "Enter a size", run: null };
+    if (usePx === null || !(usePx > 0)) return { label: kind === "market" ? (dir === "buy" ? "No sellers yet" : "No buyers yet") : "Enter a price", run: null, why: kind === "market" ? "Nothing rests on that side. Place a limit order instead: it waits in the book." : undefined };
+    const t = { seriesId: series.id, strikeE8: BigInt(series.strikeE8), qty, price: usePx, takerBps: book.data?.fees.taker ?? 30 };
+    const market = kind === "market";
+    if (dir === "buy") {
+      if (short > 0) {
+        if (qty > short) return { label: `You wrote ${short}: close up to ${short}`, run: null };
+        return { label: `Buy back ${qty} (close)`, run: () => buyBack(account, t) };
+      }
+      return { label: `${market ? "Buy" : "Bid"} ${qty} ${pick!.side}${qty === 1 ? "" : "s"}`, run: () => buy(account, t, market) };
+    }
+    if (long > 0) {
+      if (qty > long) return { label: `You hold ${long}: sell up to ${long}`, run: null };
+      return { label: `${market ? "Sell" : "Offer"} ${qty} (close)`, run: () => sell(account, t, market) };
+    }
+    return { label: `Write ${qty} ${pick!.side}${qty === 1 ? "" : "s"}`, run: () => write(account, t), why: `Locks $${(series.strike * qty).toFixed(2)} tUSDC until expiry; you keep the premium.` };
+  })();
+
+  const act = useCallback(
+    async (name: string, fn: () => Promise<string>, done: string) => {
+      setBusy(name);
+      setMsg(null);
+      try {
+        const tx = await fn();
+        setMsg({ ok: true, text: done, tx });
+        book.refresh();
+        folio.refresh();
+      } catch (e) {
+        setMsg({ ok: false, text: explain(e) });
+      } finally {
+        setBusy(null);
+      }
+    },
+    [book, folio],
+  );
+
+  const choose = (l: Line, side: Side, d: Dir) => {
+    setPick({ strike: l.strike, side });
     setDir(d);
     setLimit(null);
+    setMsg(null);
   };
 
-  const sel = pick && spot && sigma ? row(spot, pick.strike, exp, sigma) : null;
-  const ask = sel ? (pick!.side === "call" ? sel.callAsk : sel.putAsk) : null;
-  const bid = sel ? (pick!.side === "call" ? sel.callBid : sel.putBid) : null;
-  const fair = sel ? (pick!.side === "call" ? sel.call : sel.put) : null;
-  const livePx = dir === "buy" ? ask : bid;
-  const usePx = kind === "market" || limit === null ? livePx : Number(limit);
-  const qty = Math.max(0, Number(size) || 0);
-
-  const spotIdx = rows.findIndex((r) => spot !== null && r.strike < spot);
+  const spotIdx = lines.findIndex((r) => spot !== null && r.strike < spot);
   const label = pick ? `${pick.strike.toFixed(2)} ${pick.side} · ${exp}` : "…";
+  const expLabel = expiry ? hhmm(expiry * 1000) : now ? hhmm(now + secondsToExpiry(exp, now) * 1000) : "--:--";
 
   return (
     <div className="rb rb-trade">
@@ -73,13 +169,15 @@ export default function Trade() {
                 <small>{now ? countdown(secondsToExpiry(e.id, now)) : "--:--"}</small>
               </Link>
             ) : (
-              <button key={e.id} className={`m${exp === e.id ? " on" : ""}`} onClick={() => setExp(e.id)}>
+              <button key={e.id} className={`m${exp === e.id ? " on" : ""}`} onClick={() => (setExp(e.id as Book), setPick(null), setMsg(null))}>
                 <span>{e.label}</span>
-                <small className={exp === e.id ? "rb-cy" : undefined}>{now ? countdown(secondsToExpiry(e.id, now)) : "--:--"}</small>
+                <small className={exp === e.id ? "rb-cy" : undefined}>{now ? countdown(exp === e.id && expiry ? secsLeft : secondsToExpiry(e.id, now)) : "--:--"}</small>
               </button>
             ),
           )}
-          <p className="aside-note rb-mono rb-faint">One-minute up or down lives in Climb. More markets after launch.</p>
+          <p className="aside-note rb-mono rb-faint">
+            Live on Elysium testnet. Every option is fully backed by tUSDC: no margin, no liquidations. One-minute up or down lives in Climb.
+          </p>
         </aside>
 
         {/* header, chart, chain */}
@@ -88,7 +186,7 @@ export default function Trade() {
             <b className="title">HYPE options</b>
             <Stat k="index · hyperliquid" v={spot ? `$${spot.toFixed(2)}` : "…"} sub={price ? pct(price.change24h) : ""} subClass={price && price.change24h < 0 ? "rb-down" : "rb-up"} />
             <Stat k="volatility" v={sigma ? `${Math.round(sigma * 100)}%` : "…"} />
-            <Stat k={`${expiryOf(exp).label} series expires`} v={now ? `${expiresAt(exp, now)} UTC` : "--:--"} sub={now ? `in ${countdown(secondsToExpiry(exp, now))}` : ""} subClass="rb-cy" />
+            <Stat k="this series expires" v={`${expLabel} UTC`} sub={now ? `in ${countdown(secsLeft)}` : ""} subClass="rb-cy" />
             <div className="rb-tabs views" role="tablist">
               {(["chart", "chain", "both"] as const).map((v) => (
                 <button key={v} className={view === v ? "on" : undefined} onClick={() => setView(v)}>
@@ -99,7 +197,7 @@ export default function Trade() {
           </div>
 
           {view !== "chain" && (
-            <Chart bars={bars} spot={spot} strikes={rows.map((r) => r.strike)} picked={pick?.strike ?? null} exp={exp} now={now} tall={view === "chart"} />
+            <Chart bars={bars} spot={spot} strikes={lines.map((r) => r.strike)} picked={pick?.strike ?? null} left={secsLeft} now={now} tall={view === "chart"} />
           )}
 
           {view !== "chart" && (
@@ -119,19 +217,27 @@ export default function Trade() {
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map((r, i) => (
-                    <ChainLine key={r.strike} r={r} spotRow={i === spotIdx} pick={pick} dir={dir} onPick={choose} />
+                  {lines.map((r, i) => (
+                    <ChainLine key={r.strike} r={r} live={live} spotRow={i === spotIdx} pick={pick} dir={dir} onPick={choose} />
                   ))}
-                  {spotIdx === -1 && rows.length > 0 && (
+                  {spotIdx === -1 && lines.length > 0 && (
                     <tr className="spotrow">
                       <td colSpan={9} />
                     </tr>
                   )}
                 </tbody>
               </table>
-              {!rows.length && <div className="loading rb-mono rb-faint">Reading Hyperliquid…</div>}
+              {!lines.length && <div className="loading rb-mono rb-faint">Reading Hyperliquid…</div>}
               <p className="note rb-mono rb-faint">
-                Preview. Prices are the vault&apos;s model (Black-Scholes on the live Hyperliquid price, ±1% spread). Chance is the model&apos;s odds of finishing in the money. The onchain book opens December 1.
+                {live ? (
+                  <>
+                    Live onchain book. Prices are real resting orders, from traders and from the backstop vault. A dash means nobody is quoting that side yet: set your own price with a limit order. Chance is the model&apos;s odds of finishing in the money. Settles on Hyperliquid&apos;s 1-minute candle open at expiry.
+                  </>
+                ) : (
+                  <>
+                    {book.error ? "Can't reach the book right now. " : "Listing this expiry onchain… "}Faded prices are the model (Black-Scholes on the live Hyperliquid price) until the series are listed.
+                  </>
+                )}
               </p>
             </div>
           )}
@@ -141,25 +247,7 @@ export default function Trade() {
         <aside className="rt">
           <div className="book">
             <div className="rb-kicker">order book · {label}</div>
-            <div className="lvls rb-mono rb-num">
-              <div className="l faint">
-                <span>price</span>
-                <span>from</span>
-              </div>
-              <div className="l">
-                <span className="rb-down">{ask !== null ? px(ask) : "…"}</span>
-                <span className="rb-faint">vault ask</span>
-              </div>
-              <div className="l mid">
-                <span className="rb-cy">spread {ask !== null && bid !== null ? px(ask - bid) : "…"}</span>
-                <span className="rb-faint">fair {fair !== null ? px(fair) : "…"}</span>
-              </div>
-              <div className="l">
-                <span className="rb-up">{bid !== null ? px(bid) : "…"}</span>
-                <span className="rb-faint">vault bid</span>
-              </div>
-            </div>
-            <p className="empty rb-mono rb-faint">Traders&apos; limit orders stack here when the book opens. The vault always quotes, so the book is never empty.</p>
+            <Ladder s={series} fair={fair} />
           </div>
 
           <div className="ticket">
@@ -188,7 +276,7 @@ export default function Trade() {
                   id="px"
                   inputMode="decimal"
                   disabled={kind === "market"}
-                  value={kind === "market" ? (livePx !== null ? px(livePx) : "") : (limit ?? (livePx !== null ? px(livePx) : ""))}
+                  value={kind === "market" ? (livePx !== null ? px(livePx) : "") : (limit ?? (usePx !== null ? px(usePx) : ""))}
                   onChange={(e) => setLimit(e.target.value.replace(/[^0-9.]/g, ""))}
                 />
                 <small>tUSDC</small>
@@ -199,23 +287,52 @@ export default function Trade() {
                 options (1 HYPE each)
               </label>
               <div className="rb-field">
-                <input id="sz" inputMode="numeric" value={size} onChange={(e) => setSize(e.target.value.replace(/[^0-9]/g, ""))} />
+                <input id="sz" inputMode="decimal" value={size} onChange={(e) => setSize(e.target.value.replace(/[^0-9.]/g, ""))} />
                 <small>options</small>
               </div>
             </div>
-            <Summary pick={pick} dir={dir} pxEach={usePx} qty={qty} />
+            {(long > 0 || short > 0) && (
+              <p className="rb-mono rb-faint held">
+                You {long > 0 ? `hold ${long}` : `wrote ${short}`} of this {pick?.side}.
+              </p>
+            )}
+            <Summary pick={pick} dir={dir} pxEach={usePx} qty={qty} writing={dir === "sell" && long === 0} />
             {pick && usePx !== null && spot && <Payoff pick={pick} dir={dir} pxEach={usePx} qty={qty} spot={spot} />}
-            <button className="rb-btn big" disabled title="Orders open with the onchain book on December 1">
-              Book opens December 1
-            </button>
+            {account ? (
+              <button className="rb-btn big" disabled={!action.run || !!busy} onClick={() => action.run && act("trade", action.run, "Done. It's on chain.")}>
+                {busy === "trade" ? "Confirm in your wallet…" : action.label}
+              </button>
+            ) : (
+              <ConnectButton onConnected={setAccount} />
+            )}
+            {action.why && !msg && <p className="rb-mono rb-faint why">{action.why}</p>}
+            {msg && (
+              <p className={`rb-mono why ${msg.ok ? "rb-up" : "rb-down"}`}>
+                {msg.text}{" "}
+                {msg.tx && (
+                  <a className="rb-cy" href={`${EXPLORER}/tx/${msg.tx}`} target="_blank" rel="noreferrer">
+                    view tx
+                  </a>
+                )}
+              </p>
+            )}
           </div>
 
-          <div className="pos">
-            <div className="rb-kicker">positions</div>
-            <p className="rb-mono rb-faint">
-              None yet. One-minute rounds are live now in <Link href="/play" className="rb-cy">Climb</Link>.
-            </p>
-          </div>
+          <Positions
+            account={account}
+            folio={folio}
+            now={now}
+            busy={busy}
+            onClose={(p) => {
+              setExp((kindOfExpiry(p.expiry) as Book) ?? exp);
+              setPick({ strike: p.strike, side: p.isCall ? "call" : "put" });
+              setDir(p.long > 0 ? "sell" : "buy");
+              setSize(String(p.long > 0 ? p.long : p.short));
+              setKind("market");
+              setLimit(null);
+            }}
+            act={act}
+          />
         </aside>
       </div>
       <Footer />
@@ -223,8 +340,284 @@ export default function Trade() {
   );
 }
 
-function ChainLine({ r, spotRow, pick, dir, onPick }: { r: ChainRow; spotRow: boolean; pick: Pick | null; dir: Dir; onPick: (r: ChainRow, s: Side, d: Dir) => void }) {
+/* ------------------------------------------------------------ data hooks */
+
+/** The live chain for one expiry kind, polled every 3 s. Picks the nearest expiry with a minute or more left. */
+function useBook(kind: Book) {
+  const [data, setData] = useState<ChainView | null>(null);
+  const [error, setError] = useState(false);
+  const want = useRef<number | null>(null);
+  const tick = useRef(0);
+
+  const load = useCallback(async () => {
+    const my = ++tick.current;
+    try {
+      const r = await fetch(`/api/book/chain?kind=${kind}${want.current ? `&expiry=${want.current}` : ""}`, { cache: "no-store" });
+      if (!r.ok) throw new Error(String(r.status));
+      const j = (await r.json()) as ChainView;
+      if (my !== tick.current) return;
+      const nowS = Math.floor(Date.now() / 1000);
+      const mine = j.expiries.filter((e) => e.kind === (kind as Kind) && e.expiry - nowS > 60);
+      const best = mine[0]?.expiry ?? null;
+      if (best && best !== j.expiry) {
+        want.current = best;
+        return load();
+      }
+      if (!best) j.series = [];
+      want.current = best;
+      setData(j);
+      setError(false);
+    } catch {
+      if (my === tick.current) setError(true);
+    }
+  }, [kind]);
+
+  useEffect(() => {
+    want.current = null;
+    setData(null);
+    void load();
+    const t = setInterval(load, 3000);
+    return () => clearInterval(t);
+  }, [load]);
+
+  return useMemo(() => ({ data, error, refresh: () => void load() }), [data, error, load]);
+}
+
+/** Tell the keeper this series is open in a ticket, so the vault quotes it. */
+function useHot(id: number | null) {
+  useEffect(() => {
+    if (!id) return;
+    const ping = () => fetch("/api/book/hot", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id }) }).catch(() => {});
+    ping();
+    const t = setInterval(ping, 30_000);
+    return () => clearInterval(t);
+  }, [id]);
+}
+
+interface Folio {
+  positions: Position[];
+  orders: OpenOrder[];
+  unclaimed: number;
+  usdc: number | null;
+  gas: number | null;
+}
+
+function usePortfolio(account: Address | null) {
+  const [data, setData] = useState<Folio | null>(null);
+  const load = useCallback(async () => {
+    if (!account) return setData(null);
+    const [p, usdc, gas] = await Promise.all([
+      fetch(`/api/book/portfolio/${account}`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      collateralBalance(account, COLLATERAL).then((b) => Number(b) / 1e6).catch(() => null),
+      gasBalance(account).then((b) => Number(formatEther(b))).catch(() => null),
+    ]);
+    setData((old) => ({ positions: p?.positions ?? old?.positions ?? [], orders: p?.orders ?? old?.orders ?? [], unclaimed: p?.unclaimed ?? 0, usdc, gas }));
+  }, [account]);
+  useEffect(() => {
+    void load();
+    const t = setInterval(load, 8000);
+    return () => clearInterval(t);
+  }, [load]);
+  return useMemo(() => ({ data, refresh: () => void load() }), [data, load]);
+}
+
+/* ------------------------------------------------------------ pieces */
+
+function ConnectButton({ onConnected }: { onConnected: (a: Address) => void }) {
+  const has = useHasWallet();
+  const [err, setErr] = useState<string | null>(null);
+  if (!has) {
+    return (
+      <Link className="rb-btn big" href="/wallet">
+        Get a wallet to trade
+      </Link>
+    );
+  }
+  return (
+    <>
+      <button
+        className="rb-btn big"
+        onClick={() =>
+          connect()
+            .then(onConnected)
+            .catch((e) => setErr(explain(e)))
+        }
+      >
+        Connect wallet to trade
+      </button>
+      {err && <p className="rb-mono rb-down why">{err}</p>}
+    </>
+  );
+}
+
+/** Asks above, bids below, five levels each, from the live book. */
+function Ladder({ s, fair }: { s: SeriesQuote | null; fair: number | null }) {
+  const asks = (s?.asks ?? []).slice(0, 5).reverse();
+  const bids = (s?.bids ?? []).slice(0, 5);
+  const spread = s?.ask && s?.bid ? s.ask.px - s.bid.px : null;
+  return (
+    <>
+      <div className="lvls rb-mono rb-num">
+        <div className="l faint">
+          <span>price</span>
+          <span>options</span>
+        </div>
+        {asks.length ? asks.map((l: Level) => <Lvl key={`a${l.px}`} l={l} side="ask" />) : <div className="l"><span className="rb-faint">no asks</span><span /></div>}
+        <div className="l mid">
+          <span className="rb-cy">spread {spread !== null ? px(spread) : "–"}</span>
+          <span className="rb-faint">model {fair !== null ? px(fair) : "…"}</span>
+        </div>
+        {bids.length ? bids.map((l: Level) => <Lvl key={`b${l.px}`} l={l} side="bid" />) : <div className="l"><span className="rb-faint">no bids</span><span /></div>}
+      </div>
+      <p className="empty rb-mono rb-faint">
+        {s ? `Series #${s.id} · ${s.longSupply} open. ` : ""}The backstop vault quotes the series you have open; anyone can post inside its spread.
+      </p>
+    </>
+  );
+}
+
+function Lvl({ l, side }: { l: Level; side: "ask" | "bid" }) {
+  return (
+    <div className="l">
+      <span className={side === "ask" ? "rb-down" : "rb-up"}>{px(l.px)}</span>
+      <span className="rb-faint">{l.qty % 1 ? l.qty.toFixed(2) : l.qty}</span>
+    </div>
+  );
+}
+
+function Positions({
+  account,
+  folio,
+  now,
+  busy,
+  onClose,
+  act,
+}: {
+  account: Address | null;
+  folio: { data: Folio | null; refresh: () => void };
+  now: number | null;
+  busy: string | null;
+  onClose: (p: Position) => void;
+  act: (name: string, fn: () => Promise<string>, done: string) => Promise<void>;
+}) {
+  const [drip, setDrip] = useState<string | null>(null);
+  if (!account) {
+    return (
+      <div className="pos">
+        <div className="rb-kicker">positions</div>
+        <p className="rb-mono rb-faint">Connect a wallet to see your positions. Test tUSDC and gas are free here.</p>
+      </div>
+    );
+  }
+  const d = folio.data;
+  const nowS = (now ?? Date.now()) / 1000;
+  const getGas = async () => {
+    setDrip("…");
+    const r = await fetch("/api/gas", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ address: account }) }).catch(() => null);
+    const j = r ? await r.json().catch(() => ({})) : {};
+    setDrip(r?.ok ? "Gas sent." : (j.error ?? "Gas tap is dry. Try again later."));
+    folio.refresh();
+  };
+  return (
+    <div className="pos">
+      <div className="rb-kicker">positions</div>
+      <div className="bal rb-mono">
+        <span>
+          {d?.usdc !== null && d?.usdc !== undefined ? d.usdc.toFixed(2) : "…"} <small>tUSDC</small>
+        </span>
+        <span>
+          {d?.gas !== null && d?.gas !== undefined ? d.gas.toFixed(5) : "…"} <small>HYPE gas</small>
+        </span>
+      </div>
+      <div className="taps">
+        <button className="rb-btn ghost sm" disabled={!!busy} onClick={() => act("mint", () => mintTestUsdc(account, COLLATERAL), "10,000 test tUSDC minted.")}>
+          {busy === "mint" ? "Minting…" : "Mint 10k tUSDC"}
+        </button>
+        <button className="rb-btn ghost sm" disabled={drip === "…"} onClick={getGas}>
+          {drip === "…" ? "Sending…" : "Get gas"}
+        </button>
+      </div>
+      {drip && drip !== "…" && <p className="rb-mono rb-faint">{drip}</p>}
+
+      {!d ? (
+        <p className="rb-mono rb-faint">Reading your positions…</p>
+      ) : d.positions.length + d.orders.length === 0 ? (
+        <p className="rb-mono rb-faint">None yet. Pick a price in the chain to buy or write an option.</p>
+      ) : (
+        <ul className="plist rb-mono">
+          {d.positions.map((p) => {
+            const expired = p.expiry <= nowS;
+            const net = p.long - p.short;
+            return (
+              <li key={`p${p.id}`}>
+                <div>
+                  <b className={net >= 0 ? "rb-up" : "rb-down"}>
+                    {net >= 0 ? `+${p.long}` : `−${p.short}`} {p.strike.toFixed(2)} {p.isCall ? "call" : "put"}
+                  </b>
+                  <small className="rb-faint">
+                    {expired
+                      ? p.settlementPrice !== null
+                        ? `settled at ${p.settlementPrice.toFixed(3)} · ${p.value !== null ? `${p.value >= 0 ? "+" : "−"}$${Math.abs(p.value).toFixed(2)}` : ""}`
+                        : "expired · price posting"
+                      : `${hhmm(p.expiry * 1000)} UTC · in ${countdown(Math.max(0, Math.round(p.expiry - nowS)))}`}
+                  </small>
+                </div>
+                {expired ? (
+                  <button className="rb-btn ghost sm" disabled={!p.final || !!busy} title={p.final ? "Collect what this position pays" : "Final 10 minutes after expiry"} onClick={() => act(`r${p.id}`, () => redeem(account, p.id), "Redeemed. tUSDC is in your wallet.")}>
+                    {busy === `r${p.id}` ? "…" : p.final ? "Redeem" : "Final soon"}
+                  </button>
+                ) : (
+                  <button className="rb-btn ghost sm" onClick={() => onClose(p)}>
+                    Close
+                  </button>
+                )}
+              </li>
+            );
+          })}
+          {d.orders.map((o) => (
+            <li key={`o${o.orderId}`}>
+              <div>
+                <b>
+                  {o.isBuy ? "bid" : "offer"} {o.qty - o.filled} @ {px(o.px)}
+                </b>
+                <small className="rb-faint">
+                  {o.series.strike.toFixed(2)} {o.series.isCall ? "call" : "put"} · {hhmm(o.series.expiry * 1000)} UTC
+                </small>
+              </div>
+              <button className="rb-btn ghost sm" disabled={!!busy} onClick={() => act(`c${o.orderId}`, () => cancel(account, o.orderId), "Order cancelled.")}>
+                {busy === `c${o.orderId}` ? "…" : "Cancel"}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {d && d.unclaimed > 0 && (
+        <button className="rb-btn ghost sm" disabled={!!busy} onClick={() => act("claim", () => claim(account), "Claimed.")}>
+          Claim {d.unclaimed.toFixed(2)} tUSDC
+        </button>
+      )}
+    </div>
+  );
+}
+
+function ChainLine({ r, live, spotRow, pick, dir, onPick }: { r: Line; live: boolean; spotRow: boolean; pick: Pick | null; dir: Dir; onPick: (r: Line, s: Side, d: Dir) => void }) {
   const on = (s: Side, d: Dir) => (pick?.strike === r.strike && pick.side === s && dir === d ? " on" : "");
+  const cell = (s: Side, d: Dir) => {
+    const q = s === "call" ? r.call : r.put;
+    const lvl = q ? (d === "buy" ? q.ask : q.bid) : null;
+    const model = s === "call" ? r.modelCall : r.modelPut;
+    const text = live ? (lvl ? px(lvl.px) : q ? "–" : "") : px(Math.max(0, d === "buy" ? model * 1.01 : model * 0.99));
+    const tone = d === "sell" ? (s === "call" ? " rb-up" : " rb-down") : "";
+    return (
+      <td
+        className={`px${tone}${on(s, d)}${live ? "" : " model"}`}
+        onClick={() => onPick(r, s, d)}
+        title={`${d === "buy" ? "Buy" : "Sell"} this ${s}${lvl ? ` at ${px(lvl.px)} (${lvl.qty} available)` : live ? ": set your own price" : " (model price)"}`}
+      >
+        {text}
+      </td>
+    );
+  };
   return (
     <>
       {spotRow && (
@@ -235,19 +628,11 @@ function ChainLine({ r, spotRow, pick, dir, onPick }: { r: ChainRow; spotRow: bo
       <tr className={pick?.strike === r.strike ? "sel" : undefined}>
         <td className="opt rb-faint">{r.delta.toFixed(2)}</td>
         <td className="opt rb-faint">{Math.round(r.above * 100)}%</td>
-        <td className={`px rb-up${on("call", "sell")}`} onClick={() => onPick(r, "call", "sell")} title="Sell this call at the bid">
-          {px(r.callBid)}
-        </td>
-        <td className={`px${on("call", "buy")}`} onClick={() => onPick(r, "call", "buy")} title="Buy this call at the ask">
-          {px(r.callAsk)}
-        </td>
+        {cell("call", "sell")}
+        {cell("call", "buy")}
         <td className="k">{r.strike.toFixed(2)}</td>
-        <td className={`px rb-down${on("put", "sell")}`} onClick={() => onPick(r, "put", "sell")} title="Sell this put at the bid">
-          {px(r.putBid)}
-        </td>
-        <td className={`px${on("put", "buy")}`} onClick={() => onPick(r, "put", "buy")} title="Buy this put at the ask">
-          {px(r.putAsk)}
-        </td>
+        {cell("put", "sell")}
+        {cell("put", "buy")}
         <td className="opt rb-faint">{Math.round((1 - r.above) * 100)}%</td>
         <td className="opt rb-faint">{(r.delta - 1).toFixed(2)}</td>
       </tr>
@@ -268,14 +653,13 @@ function Stat({ k, v, sub, subClass }: { k: string; v: string; sub?: string; sub
 
 /**
  * Cost and risk for the ticket. Fully collateralised: a buyer's worst case is
- * the premium; a seller locks the most the option can pay. Calls are capped at
- * one strike's worth of payout, so a seller locks strike − premium either way.
+ * the premium; a writer locks the most the option can pay (one strike's worth,
+ * calls capped there too) and keeps the premium.
  */
-function Summary({ pick, dir, pxEach, qty }: { pick: Pick | null; dir: Dir; pxEach: number | null; qty: number }) {
+function Summary({ pick, dir, pxEach, qty, writing }: { pick: Pick | null; dir: Dir; pxEach: number | null; qty: number; writing: boolean }) {
   if (!pick || pxEach === null || !isFinite(pxEach)) return null;
   const prem = pxEach * qty;
   const be = pick.side === "call" ? pick.strike + pxEach : pick.strike - pxEach;
-  const lock = Math.max(0, pick.strike - pxEach) * qty;
   return (
     <div className="sum">
       {dir === "buy" ? (
@@ -295,10 +679,12 @@ function Summary({ pick, dir, pxEach, qty }: { pick: Pick | null; dir: Dir; pxEa
             <span>you receive</span>
             <b>${prem.toFixed(2)}</b>
           </div>
-          <div className="rb-row">
-            <span>collateral locked</span>
-            <b>${lock.toFixed(2)}</b>
-          </div>
+          {writing && (
+            <div className="rb-row">
+              <span>collateral locked</span>
+              <b>${(pick.strike * qty).toFixed(2)}</b>
+            </div>
+          )}
         </>
       )}
       <div className="rb-row">
@@ -387,16 +773,16 @@ function useWidth<T extends HTMLElement>() {
  * Two hours of real price, the strike grid as dashed gold lines, and the time
  * left to this series' expiry drawn to the right of "now".
  */
-function Chart({ bars, spot, strikes, picked, exp, now, tall }: { bars: { t: number; c: number }[]; spot: number | null; strikes: number[]; picked: number | null; exp: Expiry; now: number | null; tall: boolean }) {
+function Chart({ bars, spot, strikes, picked, left: leftSecs, now, tall }: { bars: { t: number; c: number }[]; spot: number | null; strikes: number[]; picked: number | null; left: number; now: number | null; tall: boolean }) {
   const [ref, W] = useWidth<HTMLDivElement>();
   const H = tall ? 520 : 300;
   const pts = spot && bars.length ? [...bars.map((b) => ({ t: b.t + 60_000, c: b.c })), { t: now ?? Date.now(), c: spot }] : [];
   const tNow = now ?? Date.now();
-  const left = secondsToExpiry(exp, tNow) * 1000;
+  const left = leftSecs * 1000;
   const ahead = Math.min(left, 40 * 60_000);
   const t0 = tNow - 60 * 60_000;
   const t1 = tNow + Math.max(ahead, 15 * 60_000);
-  const shown = strikes.length ? strikes.filter((_, i) => i >= 2 && i <= strikes.length - 3) : [];
+  const shown = strikes.length > 6 ? strikes.filter((_, i) => i >= 2 && i <= strikes.length - 3) : strikes;
   const vals = [...pts.map((p) => p.c), ...shown];
   const lo = vals.length ? Math.min(...vals) : 0;
   const hi = vals.length ? Math.max(...vals) : 1;

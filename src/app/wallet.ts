@@ -171,7 +171,7 @@ export function useHasWallet() {
 
 /** Reads go straight to the RPC, never through the wallet — a wallet that is
  *  on the wrong chain would otherwise answer balance reads from it. */
-const publicClient = () => createPublicClient({ chain: CHAIN, transport: http() });
+export const publicClient = () => createPublicClient({ chain: CHAIN, transport: http() });
 
 /**
  * Re-attach to a wallet that has ALREADY authorized this site.
@@ -322,7 +322,7 @@ export async function connect(): Promise<Address> {
  * chain of the wallet (id: …) does not match". So every write switches first;
  * on the right chain this is a no-op with no popup.
  */
-async function elysiumWallet(account: Address) {
+export async function elysiumWallet(account: Address) {
   const w = activeWallet();
   if (!w) throw new Error("no wallet in this browser");
   await ensureChain(w.provider);

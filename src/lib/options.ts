@@ -9,10 +9,11 @@ export type Expiry = "1m" | "5m" | "15m" | "1h" | "1d";
 
 export const EXPIRIES: { id: Expiry; label: string; minutes: number; every: string; step: number }[] = [
   { id: "1m", label: "1 min", minutes: 1, every: "Climb · up or down", step: 0.05 },
-  { id: "5m", label: "5 min", minutes: 5, every: "new every 5 minutes", step: 0.05 },
-  { id: "15m", label: "15 min", minutes: 15, every: "new every 15 minutes", step: 0.1 },
-  { id: "1h", label: "1 hour", minutes: 60, every: "new every hour", step: 0.25 },
-  { id: "1d", label: "1 day", minutes: 1440, every: "new daily at 08:00 UTC", step: 1 },
+  // steps match the book's strike grid (lib/book.ts KINDS)
+  { id: "5m", label: "5 min", minutes: 5, every: "new every 5 minutes", step: 0.1 },
+  { id: "15m", label: "15 min", minutes: 15, every: "new every 15 minutes", step: 0.25 },
+  { id: "1h", label: "1 hour", minutes: 60, every: "new every hour", step: 0.5 },
+  { id: "1d", label: "1 day", minutes: 1440, every: "new daily at 08:00 UTC", step: 2 },
 ];
 
 export const expiryOf = (id: Expiry) => EXPIRIES.find((e) => e.id === id)!;
