@@ -46,7 +46,11 @@ const lastQuote = new Map<number, { mark: number; at: number }>();
 let lastSigmaAt = 0;
 let lastTopupAt = 0;
 let lastRun = 0;
+let lastMarkPushAt = 0;
 let enabled: boolean | null = null;
+const VAULT_LIVE_ID = "vault-live";
+const VAULT_LIVE_FRESH_MS = 25_000;
+const MARK_PUSH_MS = 5_000;
 let seededChecked = false;
 
 const key = (expiry: number, strike: bigint, isCall: boolean) => `${expiry}:${strike}:${isCall ? "c" : "p"}`;
@@ -184,7 +188,19 @@ async function vault(mark: { price: number; raw: bigint; sourceMs: bigint }, bud
       () => wallet().writeContract({ address: V, abi: vaultAbi, functionName: "pushAndRequote", args: [mark.raw, mark.sourceMs, batch.map(BigInt)], gas: 900_000n * BigInt(batch.length) + 300_000n }),
       `requote ${batch.join(",")}`,
     );
-    if (ok) for (const id of batch) lastQuote.set(id, { mark: mark.price, at: Date.now() });
+    if (ok) {
+      for (const id of batch) lastQuote.set(id, { mark: mark.price, at: Date.now() });
+      lastMarkPushAt = Date.now();
+    }
+  }
+
+  // deposits/withdrawals price shares at NAV and need a mark under 10 s old:
+  // push one every few seconds while someone has an amount in the /vault ticket
+  if (tracked.length && Date.now() - lastMarkPushAt > MARK_PUSH_MS && budget.tx > 0 && (await heartbeatAge(VAULT_LIVE_ID)) < VAULT_LIVE_FRESH_MS) {
+    budget.tx--;
+    if (await send(() => wallet().writeContract({ address: V, abi: vaultAbi, functionName: "pushMark", args: [mark.raw, mark.sourceMs] }), `mark ${mark.price}`)) {
+      lastMarkPushAt = Date.now();
+    }
   }
 
   // cold: quoted before, nobody looking for 3 minutes — pull the quotes so a stale price can't be picked off

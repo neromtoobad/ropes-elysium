@@ -7,6 +7,16 @@ export type PatchNote = { date: string; title: string; items: string[] };
 
 export const PATCH_NOTES: PatchNote[] = [
   {
+    date: "2026-12-01",
+    title: "Share your trades, and back the book",
+    items: [
+      "Every finished trade gets a card: what you paid, what you got, the result after fees. Tap Share under your positions on /trade and the link unfurls on X.",
+      "The numbers on a card come from your onchain fills, with a link to the last one.",
+      "New /vault page: deposit test tUSDC into the backstop vault that quotes the book. It earns the spread and takes the other side of trades, so it can lose when traders are right.",
+      "The vault page shows what it holds, what it is worth, how much is locked behind open options, and every deposit and withdrawal.",
+    ],
+  },
+  {
     date: "2026-11-30",
     title: "The options book is live on testnet",
     items: [

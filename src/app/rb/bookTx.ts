@@ -8,7 +8,7 @@
 import { BaseError, ContractFunctionRevertedError, erc20Abi, maxUint256, type Address, type Abi } from "viem";
 import { elysiumWallet, publicClient } from "@/app/wallet";
 import { COLLATERAL } from "@/lib/elysium";
-import { BOOK, bookAbi, toTick, toQty, USDC } from "@/lib/book";
+import { BOOK, VAULT, bookAbi, vaultAbi, toTick, toQty, USDC } from "@/lib/book";
 
 const REASONS: Record<string, string> = {
   BadPrice: "Prices go in steps of $0.001.",
@@ -23,6 +23,8 @@ const REASONS: Record<string, string> = {
   Paused: "The book is paused.",
   UnknownSeries: "Unknown series.",
   TransferFailed: "The tUSDC transfer failed. Check your balance.",
+  StaleMark: "The vault's price is refreshing. Try again in a few seconds.",
+  Insufficient: "The vault can't do that right now: too small, or more than its idle tUSDC. Try a smaller amount.",
 };
 
 export function explain(err: unknown): string {
@@ -112,3 +114,51 @@ export async function buyBack(account: Address, t: Ticket) {
 export const cancel = (account: Address, orderId: string) => run(account, BOOK, bookAbi as Abi, "cancel", [BigInt(orderId)]);
 export const redeem = (account: Address, seriesId: number) => run(account, BOOK, bookAbi as Abi, "redeem", [BigInt(seriesId)]);
 export const claim = (account: Address) => run(account, BOOK, bookAbi as Abi, "claim", []);
+
+/* ------------------------------------------------------------ backstop vault */
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Shares are priced at NAV, and NAV marks the vault's options to Hyperliquid's
+ * price, so the vault refuses a mark older than 10 s. The keeper pushes one
+ * every few seconds while the ticket is open: retry the simulation until it
+ * lands (about 25 s at most) before the wallet pops up.
+ */
+async function runFresh(account: Address, functionName: string, args: readonly unknown[], onWait?: () => void) {
+  const pc = publicClient();
+  for (let i = 0; ; i++) {
+    try {
+      await pc.simulateContract({ account, address: VAULT!, abi: vaultAbi, functionName, args } as never);
+      break;
+    } catch (err) {
+      const stale = err instanceof BaseError && err.walk((e) => e instanceof ContractFunctionRevertedError && e.data?.errorName === "StaleMark");
+      if (!stale || i >= 12) throw err;
+      onWait?.();
+      await sleep(2000);
+    }
+  }
+  return run(account, VAULT!, vaultAbi as Abi, functionName, args);
+}
+
+/** Deposit `dollars` tUSDC for vault shares at NAV. */
+export async function vaultDeposit(account: Address, dollars: number, onWait?: () => void) {
+  if (!VAULT) throw new Error("The vault is not live yet.");
+  const assets = BigInt(Math.floor(dollars * USDC));
+  const pc = publicClient();
+  const bal = await pc.readContract({ address: COLLATERAL, abi: erc20Abi, functionName: "balanceOf", args: [account] });
+  if (bal < assets) throw new Error(`You hold ${(Number(bal) / USDC).toFixed(2)} tUSDC. Mint test tUSDC on /trade first.`);
+  const have = await pc.readContract({ address: COLLATERAL, abi: erc20Abi, functionName: "allowance", args: [account, VAULT] });
+  if (have < assets) await run(account, COLLATERAL, erc20Abi as Abi, "approve", [VAULT, maxUint256]);
+  return runFresh(account, "deposit", [assets], onWait);
+}
+
+/** Withdraw a fraction (0–1] of your shares, paid in tUSDC at NAV. */
+export async function vaultWithdraw(account: Address, fraction: number, onWait?: () => void) {
+  if (!VAULT) throw new Error("The vault is not live yet.");
+  const pc = publicClient();
+  const mine = await pc.readContract({ address: VAULT, abi: vaultAbi, functionName: "shares", args: [account] });
+  const burned = fraction >= 1 ? mine : (mine * BigInt(Math.round(fraction * 10_000))) / 10_000n;
+  if (burned === 0n) throw new Error("You have no vault shares.");
+  return runFresh(account, "withdraw", [burned], onWait);
+}

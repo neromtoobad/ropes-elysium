@@ -82,6 +82,8 @@ export const oracleAbi = parseAbi([
 
 export const vaultAbi = parseAbi([
   "function pushAndRequote(uint128 mark, uint64 sourceMs, uint256[] ids)",
+  "function pushMark(uint128 mark, uint64 sourceMs)",
+  "function markAt() view returns (uint64)",
   "function requote(uint256[] ids)",
   "function cancelQuotes(uint256[] ids)",
   "function harvest(uint256 id) returns (uint256)",

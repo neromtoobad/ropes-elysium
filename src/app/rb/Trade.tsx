@@ -5,7 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { formatEther, type Address } from "viem";
 import { EXPIRIES, chain, quote, countdown, secondsToExpiry, px, type Expiry } from "@/lib/options";
 import { KINDS, kindOfExpiry, type SeriesQuote, type Level, type Kind } from "@/lib/book";
-import type { ChainView, Position, OpenOrder } from "@/lib/bookRead";
+import type { ChainView, Position, OpenOrder, Trade as PastTrade } from "@/lib/bookRead";
 import { COLLATERAL, EXPLORER } from "@/lib/elysium";
 import { useAccount, connect, mintTestUsdc, gasBalance, collateralBalance, useHasWallet } from "@/app/wallet";
 import { buy, sell, write, buyBack, cancel, redeem, claim, explain } from "./bookTx";
@@ -599,7 +599,52 @@ function Positions({
           Claim {d.unclaimed.toFixed(2)} tUSDC
         </button>
       )}
+      <History account={account} />
     </div>
+  );
+}
+
+/** Finished trades from the last day, each with a shareable PnL card. */
+function History({ account }: { account: Address }) {
+  const [trades, setTrades] = useState<PastTrade[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    const load = () =>
+      fetch(`/api/book/history/${account}`, { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => live && j?.trades && setTrades(j.trades))
+        .catch(() => {});
+    void load();
+    const t = setInterval(load, 30_000);
+    return () => {
+      live = false;
+      clearInterval(t);
+    };
+  }, [account]);
+  const done = (trades ?? []).filter((t) => t.pnl !== null);
+  if (!done.length) return null;
+  return (
+    <>
+      <div className="rb-kicker hist">last 24 hours</div>
+      <ul className="plist rb-mono">
+        {done.slice(0, 6).map((t) => (
+          <li key={`h${t.id}`}>
+            <div>
+              <b className={t.pnl! >= 0 ? "rb-up" : "rb-down"}>
+                {t.pnl! >= 0 ? "+" : "−"}${Math.abs(t.pnl!).toFixed(2)}
+                {t.pct !== null ? ` (${t.pct >= 0 ? "+" : "−"}${Math.abs(t.pct * 100).toFixed(0)}%)` : ""}
+              </b>
+              <small className="rb-faint">
+                {t.side === "long" ? "long" : "wrote"} {t.size} {t.series.strike.toFixed(2)} {t.series.isCall ? "call" : "put"} · {t.status === "closed" ? "closed" : t.status === "settled" ? "settled" : "settling"}
+              </small>
+            </div>
+            <Link className="rb-btn ghost sm" href={`/pnl/${account}/${t.id}`} target="_blank">
+              Share
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 

@@ -46,6 +46,7 @@ export function useNow() {
 /** The sections that sit in the bar on a wide screen. */
 const PRIMARY = [
   { href: "/trade", label: "Trade" },
+  { href: "/vault", label: "Vault" },
   { href: "/play", label: "Climb" },
   { href: "/leaders", label: "Leaders" },
   { href: "/transparency", label: "Proof" },

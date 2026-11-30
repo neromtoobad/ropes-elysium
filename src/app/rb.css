@@ -348,3 +348,59 @@ body:has(.rb)::after { display: none; }
 .rbar .rb-logo { flex-shrink: 0; white-space: nowrap; }
 @media (max-width: 600px) { .rbar .rbar-net { display: none; } .rbar { gap: 10px; } .rbar .rb-right { gap: 8px; } }
 @media (max-width: 480px) { .rbar-menu .rbar-label { display: none; } .rbar-menu { padding: 0 12px; } }
+
+/* ---------- /pnl share page */
+.rb-pnl .pnl-wrap { max-width: 920px; margin: 0 auto; padding: 48px 16px 64px; display: grid; gap: 20px; justify-items: center; text-align: center; }
+.rb-pnl h1 { font: 500 clamp(26px, 4vw, 40px)/1.15 var(--font-sans); letter-spacing: -0.02em; margin: 0; }
+.rb-pnl .card { width: 100%; height: auto; border-radius: 16px; border: 1px solid var(--rb-line); }
+.rb-pnl .acts { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+.rb-pnl .small { font-size: 12px; line-height: 1.6; max-width: 560px; }
+.rb-pnl .small a { text-decoration: underline; }
+.rb-trade .pos .rb-kicker.hist { margin-top: 18px; }
+
+/* ---------- /vault */
+.rb-vault .vwrap { max-width: 1200px; margin: 0 auto; padding: 40px 24px 64px; display: grid; gap: 20px; }
+.rb-vault .top { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 32px; align-items: start; }
+.rb-vault h1 { font: 500 clamp(32px, 4.4vw, 54px)/1.05 var(--font-sans); letter-spacing: -0.03em; margin: 12px 0 14px; }
+.rb-vault .lede > p { font-size: 16px; line-height: 1.6; max-width: 620px; margin: 0; }
+.rb-vault .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; margin-top: 28px; border: 1px solid var(--rb-line); border-radius: 14px; overflow: hidden; }
+.rb-vault .st { display: grid; gap: 4px; padding: 14px 16px; border-left: 1px solid var(--rb-line); min-width: 0; }
+.rb-vault .st:first-child { border-left: 0; }
+.rb-vault .st .k { font-size: 11px; color: var(--rb-faint); }
+.rb-vault .st b { font: 500 22px var(--font-sans); letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rb-vault .st small { font-size: 11px; line-height: 1.4; }
+.rb-vault .use { margin-top: 18px; display: grid; gap: 8px; max-width: 100%; }
+.rb-vault .use .row { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; }
+.rb-vault .bar { height: 8px; border-radius: 99px; background: rgba(147, 217, 238, 0.08); overflow: hidden; }
+.rb-vault .bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--rb-gold), var(--rb-gold2)); border-radius: 99px; }
+.rb-vault .ticket { padding: 18px; display: grid; gap: 14px; position: sticky; top: 76px; }
+.rb-vault .ticket .rb-field { gap: 10px; }
+.rb-vault .ticket .max { background: none; border: 1px solid var(--rb-line2); color: var(--rb-cyan2); border-radius: 7px; padding: 3px 8px; font-size: 11px; cursor: pointer; }
+.rb-vault .ticket .max:disabled { opacity: 0.4; cursor: default; }
+.rb-vault .sum { margin: 0; display: grid; gap: 6px; font-size: 12px; }
+.rb-vault .sum div { display: flex; justify-content: space-between; }
+.rb-vault .sum dt { color: var(--rb-faint); } .rb-vault .sum dd { margin: 0; }
+.rb-vault .why { font-size: 12px; line-height: 1.55; margin: 0; }
+.rb-vault .stake { font-size: 12px; margin: 0; padding-top: 10px; border-top: 1px solid var(--rb-line); }
+.rb-vault .grid2 { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 20px; }
+.rb-vault .box { padding: 18px; min-width: 0; }
+.rb-vault .box .hd { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; }
+.rb-vault .box .pad { font-size: 12px; margin: 8px 0 0; }
+.rb-vault table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.rb-vault th { text-align: left; font-weight: 400; font-size: 11px; color: var(--rb-faint); padding: 6px 8px 8px 0; }
+.rb-vault td { padding: 9px 8px 9px 0; border-top: 1px solid var(--rb-line); white-space: nowrap; }
+.rb-vault td small { font-size: 10px; }
+.rb-vault .flows { list-style: none; margin: 0; padding: 0; font-size: 13px; }
+.rb-vault .flows li { display: grid; grid-template-columns: 70px 1fr auto 24px; gap: 10px; padding: 9px 0; border-top: 1px solid var(--rb-line); }
+.rb-vault .how ul { margin: 10px 0 0; padding-left: 18px; display: grid; gap: 10px; font-size: 14px; line-height: 1.6; max-width: 860px; }
+.rb-vault .how b { color: var(--rb-ink); font-weight: 600; }
+.rb-vault .how .small { font-size: 12px; margin: 16px 0 0; }
+@media (max-width: 980px) {
+  .rb-vault .top, .rb-vault .grid2 { grid-template-columns: 1fr; }
+  .rb-vault .ticket { position: static; }
+  .rb-vault .stats { grid-template-columns: 1fr 1fr; }
+  .rb-vault .st:nth-child(3) { border-left: 0; }
+  .rb-vault .st:nth-child(n + 3) { border-top: 1px solid var(--rb-line); }
+  .rb-vault .box { overflow-x: auto; }
+}
+@media (max-width: 560px) { .rb-vault .vwrap { padding: 28px 16px 48px; } }
