@@ -8,6 +8,14 @@ export type PatchNote = { date: string; title: string; items: string[] };
 export const PATCH_NOTES: PatchNote[] = [
   {
     date: "2026-12-01",
+    title: "Risks page, and the beta book rehearsed",
+    items: [
+      "New /risk page: every way to lose money on the book in plain words (the premium, a writer's collateral, the vaults, the settlement price, contract bugs, what the team can still do).",
+      "The capped beta book was deployed on testnet as a rehearsal and its contracts verified. On it, /proof shows the caps, who can pause or change what and with how much warning, and a log of every admin action.",
+    ],
+  },
+  {
+    date: "2026-12-01",
     title: "Proof page for the options book",
     items: [
       "New /proof page: premium traded, fills, open interest, wallets that traded, and each vault's value, deposits and profit or loss, all read from Elysium logs and contract state.",

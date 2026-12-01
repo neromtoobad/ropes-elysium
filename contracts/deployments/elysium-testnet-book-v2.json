@@ -1,0 +1,16 @@
+{
+  "chainId": 99801,
+  "deployedAt": "2026-12-01",
+  "purpose": "Rehearsal of the capped mainnet beta (DeployBookV2, no SAFE: the deployer keeps every role). HYPE only.",
+  "blocks": [33114331, 33114430],
+  "KeeperOracle": "0x97b790aB220Ef4eF039e8a093ebc67e9CBCCf8c2",
+  "PrecompileOracle": "0x0f7CDC486645A2B6d4359F8992B4e616D6882bE7",
+  "OptionsBook": "0xD5a62ae3eC5f62153613Cf0F35e45dDFeD5aa077",
+  "BackstopVault_HYPE": "0x8DDAc5eD353eDFb120acD9007C53B6f045901189",
+  "Timelock": null,
+  "collateral_tUSDC": "0x46397dA50c05AfA43cBfcA712215eD1E02A9F57d",
+  "owner_operator_guardian_feeRecipient": "0xD6B5Adf4eE823f5B77917022742f2CA0e239CF01",
+  "caps": { "total": 10000, "series": 2000, "wallet": 500, "vaultDeposit": 5000, "vaultMaxCommitted": 3000 },
+  "fees": { "makerBps": 5, "takerBps": 30 },
+  "verified": true
+}

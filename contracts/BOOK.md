@@ -330,7 +330,7 @@ where the cap matters (capped call 2.08 vs uncapped 34.66).
   collateral — by design for v1.
 - Not audited.
 
-## v2: the capped mainnet beta (written, tested, not deployed yet)
+## v2: the capped mainnet beta (rehearsed on testnet, not on mainnet yet)
 
 v1 as deployed on testnet is tagged `book-v1-testnet`. v2 changes, all covered
 by tests (`BookCaps`, `KeeperOracle`, `PrecompileOracle`, `Timelock`, and the
@@ -365,7 +365,40 @@ mainnet fork test `contracts/test/fork/MainnetBeta.t.sol`):
 Deploy: `contracts/script/DeployBookV2.s.sol` (env documented in the file).
 Rehearsed against Elysium mainnet state (chain 99901, USDC
 `0xb47c4C8F73F009CC0C0d3f92B388d13E293F0B65`) with `--fork-url`, nothing
-broadcast: about 19.4M gas, ~0.02 HYPE at 1 Dec 2026 fees.
+broadcast: about 19.4M gas, ~0.002 HYPE at Elysium's 0.1 gwei base fee.
+
+**Testnet rehearsal, 1 Dec 2026** (`deployments/elysium-testnet-book-v2.json`,
+all four contracts verified): book `0xD5a62ae3eC5f62153613Cf0F35e45dDFeD5aa077`,
+PrecompileOracle `0x0f7CDC486645A2B6d4359F8992B4e616D6882bE7`, KeeperOracle
+`0x97b790aB220Ef4eF039e8a093ebc67e9CBCCf8c2`, HYPE vault
+`0x8DDAc5eD353eDFb120acD9007C53B6f045901189`. HYPE only, no Safe (the deployer
+holds every role), 13.8M gas. The v2 keeper code was run against it: it seeded
+the vault, posted a settlement that matched Hyperliquid's candle, and, with the
+move limit set to 0.01% on purpose, parked the next post and flagged it instead
+of sending a transaction the contract would refuse; the owner then posted it.
+
+### Running the beta (site and keeper)
+
+One repo, two deployments. The mainnet one is the book alone; Climb stays on
+testnet. Its env:
+
+| var | value |
+|---|---|
+| `NEXT_PUBLIC_NETWORK` | `mainnet` (chain 99901; USDC is fixed in code, no faucet) |
+| `NEXT_PUBLIC_BOOK` | OptionsBook |
+| `NEXT_PUBLIC_BOOK_ORACLE` | PrecompileOracle (what the book settles from) |
+| `NEXT_PUBLIC_BOOK_KEEPER_ORACLE` | KeeperOracle (where the keeper posts) |
+| `NEXT_PUBLIC_BOOK_TIMELOCK` | Timelock |
+| `NEXT_PUBLIC_BOOK_LENS` | BookLens (deploy one; read-only) |
+| `NEXT_PUBLIC_VAULT`, `NEXT_PUBLIC_VAULT_ETH`, `NEXT_PUBLIC_VAULT_BTC=off` | vaults |
+| `NEXT_PUBLIC_BOOK_DEPLOY_BLOCK`, `NEXT_PUBLIC_BOOK_SINCE` | for /proof's log scan |
+| `NEXT_PUBLIC_HOUSE_WALLETS` | `0xkeeper:keeper,0xsafe:owner` (counted apart on /proof) |
+| `DATABASE_URL` | its own database: heartbeats decide which series to list |
+| `PRIVATE_KEY` (keeper only) | the operator key, holding only HYPE for gas |
+
+The keeper on mainnet never mints and never seeds a vault; it lists series,
+posts prices (within the move limit), captures from HyperCore once a source is
+live, and quotes the vaults. Climb's routes redirect to playropes.xyz.
 
 ## Deploy
 

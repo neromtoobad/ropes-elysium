@@ -487,3 +487,7 @@ body:has(.rb)::after { display: none; }
 .rb-proof ol.risks p { margin: 0; line-height: 1.55; max-width: 760px; }
 .rbar .rbar-net.beta { text-decoration: none; color: var(--rb-gold, #f5c451); border-color: currentColor; }
 .rb-foot .beta-note a { color: inherit; text-decoration: underline dotted; }
+.rb-proof table.powers td { white-space: normal; vertical-align: top; line-height: 1.45; }
+.rb-proof table.powers td:first-child { min-width: 170px; }
+.rb-proof table.powers td:last-child { font-size: 13px; }
+.rb-proof .box > .stats { margin: 0 14px 6px; }

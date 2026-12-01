@@ -400,7 +400,7 @@ function LimitsPanel({ l, admin }: { l: Limits; admin: ProofData["admin"] }) {
           </small>
         </div>
       </section>
-      <table>
+      <table className="powers">
         <thead>
           <tr>
             <th>power</th>

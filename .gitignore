@@ -7,6 +7,7 @@ node_modules/
 .DS_Store
 dist/
 .next/
+.next-v2/
 # TypeScript's incremental build cache. It was committed, and Railway's
 # Nixpacks build mounts a cache directory at that exact path — mounting a
 # directory over a real file fails the image build outright ("not a directory"),

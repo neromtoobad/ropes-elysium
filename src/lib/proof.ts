@@ -57,6 +57,11 @@ const EV = {
   captured: parseAbiItem("event PriceCaptured(bytes32 indexed underlying, uint64 indexed expiry, uint128 price, uint64 coreTimeMs, address by)"),
   caps: parseAbiItem("event CapsSet(uint256 capTotal, uint256 capSeries, uint256 capWallet)"),
   paused: parseAbiItem("event PausedSet(bool paused)"),
+  maxMove: parseAbiItem("event MaxMoveSet(uint16 bps)"),
+  srcProposed: parseAbiItem("event SourceProposed(address source, uint64 activeFrom)"),
+  srcSet: parseAbiItem("event SourceSet(address source)"),
+  fees: parseAbiItem("event FeesSet(uint16 makerFeeBps, uint16 takerFeeBps)"),
+  owner: parseAbiItem("event OwnerSet(address owner)"),
   deposit: parseAbiItem("event Deposit(address indexed who, uint256 assets, uint256 shares)"),
   withdraw: parseAbiItem("event Withdraw(address indexed who, uint256 assets, uint256 shares)"),
 };
@@ -168,6 +173,21 @@ function apply(l: Log & { eventName: string; args: Record<string, unknown> }, va
       idx.admin.push({ block, tx, what: a.paused ? "book paused" : "book unpaused" });
       break;
     }
+    case "MaxMoveSet":
+      if (BOOK_V2) idx.admin.push({ block, tx, what: `keeper move limit set to ${Number(a.bps) / 100}%` });
+      break;
+    case "SourceProposed":
+      idx.admin.push({ block, tx, what: `HyperCore price source ${String(a.source).slice(0, 10)}… proposed, allowed from ${new Date(Number(a.activeFrom) * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC` });
+      break;
+    case "SourceSet":
+      idx.admin.push({ block, tx, what: ZERO.test(String(a.source)) ? "price oracle deployed with no HyperCore source: reads the keeper oracle" : `price source switched to HyperCore adapter ${String(a.source).slice(0, 10)}…` });
+      break;
+    case "FeesSet":
+      if (BOOK_V2 && addr === BOOK.toLowerCase()) idx.admin.push({ block, tx, what: `fees set: maker ${a.makerFeeBps} bps · taker ${a.takerFeeBps} bps` });
+      break;
+    case "OwnerSet":
+      if (BOOK_V2) idx.admin.push({ block, tx, what: `owner of ${addr === BOOK.toLowerCase() ? "the book" : addr === ORACLE.toLowerCase() ? "the price oracle" : addr === KEEPER_ORACLE.toLowerCase() ? "the keeper oracle" : "a vault"} set to ${String(a.owner).slice(0, 10)}…` });
+      break;
     case "PriceCorrected": {
       const asset = assetFromB32(a.underlying as string);
       const p = asset && idx.posts.get(`${asset}:${a.expiry}`);
