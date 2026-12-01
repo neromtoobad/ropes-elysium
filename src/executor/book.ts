@@ -177,7 +177,9 @@ async function freshBeats(prefix: string, maxAgeMs: number): Promise<string[]> {
 async function roll(asset: Asset, spot: number, viewing: Set<string>, budget: { tx: number }) {
   const now = Math.floor(Date.now() / 1000);
   const b32 = assetOf(asset).b32;
-  for (const k of KINDS) {
+  // On mainnet the daily gas cap decides what gets listed: the 1-day expiry first (it stays
+  // tradable all day), then the shorter ones while the cap allows.
+  for (const k of IS_MAINNET ? [...KINDS].reverse() : KINDS) {
     // The page says which asset and expiry it is on; 1d is listed whenever anyone has that asset open.
     // (HYPE also honours the pre-1-Dec beat `trade-viewer:<kind>` while old tabs are open.)
     const on = viewing.has(`${VIEWER_ID}:${asset}:${k.id}`) || (asset === "HYPE" && viewing.has(`${VIEWER_ID}:${k.id}`));
