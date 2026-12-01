@@ -22,7 +22,7 @@ Any EVM wallet works (MetaMask, Rabby, Coinbase Wallet). Tap **Connect** on [/tr
 
 ## 3. Trade
 
-1. Open [/trade](/trade). Pick HYPE or ETH, an expiry (5 minutes to 1 day) and a strike on the rope.
+1. Open [/trade](/trade). Pick HYPE or 100KNTQ (Kinetiq's token; one option is 100 KNTQ), an expiry (5 minutes to 1 day) and a strike on the rope.
 2. **Buy** a call if you think the price ends above the strike, a put if below. The most you can lose is what you paid.
 3. **Sell (write)** an option to collect the premium: the book locks the strike in USDC until expiry, and you keep whatever the buyer is not owed.
 4. Your wallet asks to approve the exact USDC this order needs (never an unlimited allowance), then to place the order.

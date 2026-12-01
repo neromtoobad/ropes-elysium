@@ -48,7 +48,7 @@ export const LENS = addr(process.env.NEXT_PUBLIC_BOOK_LENS, "0x5666069b38dAA9393
  * standard move over that horizon. dp: decimals for strikes and prices.
  * size: the ticket's default size (BTC's minimum, 0.1, is a $6k option).
  */
-export type Asset = "HYPE" | "BTC" | "ETH";
+export type Asset = "HYPE" | "BTC" | "ETH" | "100KNTQ";
 export interface AssetSpec {
   sym: Asset;
   name: string;
@@ -94,13 +94,29 @@ const ALL_ASSETS: AssetSpec[] = [
     // 1 ETH locks ~$1,700, above the beta's $500 wallet cap
     size: IS_MAINNET ? "0.1" : "1",
   },
+  {
+    // Kinetiq's token. One option is 100 KNTQ (~$28): a single KNTQ (~$0.28) is
+    // below the book's $0.001 price step on short expiries. Priced from the
+    // KNTQ/USDC spot pair on Hyperliquid, x100 (src/lib/hyperliquid.ts FEEDS).
+    // No vault: the book is traders' own orders.
+    sym: "100KNTQ",
+    name: "Kinetiq",
+    b32: stringToHex("100KNTQ", { size: 32 }),
+    vault: null,
+    steps: { "5m": 0.1, "15m": 0.25, "1h": 0.5, "1d": 2 },
+    dp: 2,
+    size: "1",
+  },
 ];
 
 /**
- * The mainnet beta lists HYPE and ETH: BTC's smallest option (0.1 BTC) locks
- * thousands of dollars, above the beta caps, so DeployBookV2 does not list it there.
+ * The mainnet beta lists HYPE and Kinetiq (100KNTQ). BTC's smallest option
+ * (0.1 BTC) locks thousands of dollars, above the beta caps; ETH is deployed
+ * (its vault exists) but not shown. Testnet keeps HYPE, BTC and ETH.
  */
-export const ASSETS: AssetSpec[] = IS_MAINNET ? ALL_ASSETS.filter((a) => a.sym !== "BTC") : ALL_ASSETS;
+export const ASSETS: AssetSpec[] = IS_MAINNET
+  ? ALL_ASSETS.filter((a) => a.sym === "HYPE" || a.sym === "100KNTQ")
+  : ALL_ASSETS.filter((a) => a.sym !== "100KNTQ");
 export const ASSET_SYMS = ASSETS.map((a) => a.sym);
 export const isAsset = (v: unknown): v is Asset => typeof v === "string" && (ASSET_SYMS as string[]).includes(v);
 export const assetOf = (sym: Asset) => ASSETS.find((a) => a.sym === sym)!;
@@ -115,6 +131,9 @@ export function fmtK(sym: Asset, v: number): string {
   return dp ? v.toFixed(dp) : Math.round(v).toLocaleString("en-US");
 }
 
+/** What one option covers: "1 HYPE", "100 KNTQ". */
+export const unitOf = (sym: Asset) => (sym === "100KNTQ" ? "100 KNTQ" : `1 ${sym}`);
+
 /** The HYPE vault (the original one). Kept for older callers. */
 export const VAULT = assetOf("HYPE").vault;
 export const UNDERLYING = "HYPE";
@@ -126,6 +145,7 @@ export const STRIKE_UNIT = 10_000n; // 1e8 strike per tUSDC unit per qty unit
 export const USDC = 1_000_000;
 
 export const bookAbi = parseAbi([
+  "function underlyingAllowed(bytes32) view returns (bool)",
   "struct Series { bytes32 underlying; uint64 expiry; uint64 strike; bool isCall; uint8 state; uint64 payoffUnit; uint128 settlementPrice; uint128 longSupply; uint128 shortSupply; }",
   "struct OrderView { uint256 id; address owner; uint256 seriesId; bool isBuy; uint256 price; uint256 qty; uint256 origQty; uint256 filledQty; uint256 makerFeeBps; uint8 status; uint256 escrow; }",
   "function seriesCount() view returns (uint32)",
@@ -221,7 +241,23 @@ export const bookV2Abi = parseAbi([
   "error CapTotalReached()", "error CapSeriesReached()", "error CapWalletReached()", "error Paused()",
 ]);
 
+/** The book's owner functions, for queuing through the timelock and reading the queue back. */
+export const bookAdminAbi = parseAbi([
+  "function setUnderlying(bytes32 underlying, bool allowed)",
+  "function setCaps(uint256 total, uint256 perSeries, uint256 perWallet)",
+  "function setFees(uint16 makerFeeBps, uint16 takerFeeBps)",
+  "function setPaused(bool p)",
+  "function setOperator(address next)",
+  "function setGuardian(address next)",
+  "function setFeeRecipient(address next)",
+  "function setCapExempt(address who, bool exempt)",
+  "function setOwner(address next)",
+]);
+
 export const timelockAbi = parseAbi([
+  "function queue(address target, uint256 value, bytes data, uint256 eta) returns (bytes32)",
+  "function execute(address target, uint256 value, bytes data, uint256 eta) returns (bytes)",
+  "function queued(bytes32) view returns (bool)",
   "function admin() view returns (address)",
   "function delay() view returns (uint256)",
   "event Queued(bytes32 indexed id, address indexed target, uint256 value, bytes data, uint256 eta)",

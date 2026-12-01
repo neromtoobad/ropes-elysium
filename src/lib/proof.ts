@@ -8,10 +8,10 @@
  * incremental read at most every 20 s. Settled checks are cached for good:
  * a posted price and a past candle never change.
  */
-import { parseAbiItem, type Address, type Log } from "viem";
+import { parseAbiItem, decodeFunctionData, hexToString, type Address, type Log } from "viem";
 import { bookClient, limitedCall, seriesInfos, vaultView } from "./bookRead";
 import {
-  BOOK, ORACLE, KEEPER_ORACLE, BOOK_V2, TIMELOCK, ASSETS, assetFromB32, QTY_ONE, USDC, type Asset,
+  BOOK, ORACLE, KEEPER_ORACLE, BOOK_V2, TIMELOCK, ASSETS, assetFromB32, QTY_ONE, USDC, bookAdminAbi, type Asset,
   bookV2Abi, keeperV2Abi, precompileOracleAbi, timelockAbi,
 } from "./book";
 import { candles, toE8 } from "./hyperliquid";
@@ -64,7 +64,25 @@ const EV = {
   owner: parseAbiItem("event OwnerSet(address owner)"),
   deposit: parseAbiItem("event Deposit(address indexed who, uint256 assets, uint256 shares)"),
   withdraw: parseAbiItem("event Withdraw(address indexed who, uint256 assets, uint256 shares)"),
+  underlying: parseAbiItem("event UnderlyingSet(bytes32 indexed underlying, bool allowed)"),
+  // the timelock: every owner action is queued here in public first
+  queued: parseAbiItem("event Queued(bytes32 indexed id, address indexed target, uint256 value, bytes data, uint256 eta)"),
+  executed: parseAbiItem("event Executed(bytes32 indexed id, address indexed target, uint256 value, bytes data, uint256 eta)"),
+  cancelled: parseAbiItem("event Cancelled(bytes32 indexed id)"),
 };
+
+/** A queued timelock call in words: "list 100KNTQ on the book". */
+function describeCall(target: string, data: `0x${string}`): string {
+  const t = target.toLowerCase();
+  const where = t === BOOK.toLowerCase() ? "the book" : ASSETS.some((a) => a.vault?.toLowerCase() === t) ? "a vault" : `${target.slice(0, 10)}…`;
+  try {
+    const { functionName, args } = decodeFunctionData({ abi: bookAdminAbi, data });
+    if (functionName === "setUnderlying") return `${args[1] ? "list" : "delist"} ${hexToString(args[0] as `0x${string}`, { size: 32 })} on ${where}`;
+    return `${functionName}(${(args ?? []).map(String).join(", ")}) on ${where}`;
+  } catch {
+    return `call ${data.slice(0, 10)} on ${where}`;
+  }
+}
 
 export interface FillRow { block: number; tx: string; seriesId: number; maker: string; taker: string; takerIsBuy: boolean; px: number; qty: number; fees: number }
 interface SeriesRow { asset: Asset; expiry: number; strike: number; isCall: boolean; tx: string }
@@ -100,7 +118,7 @@ async function scan() {
     const from = idx.to + 1n;
     const to = from + CHUNK - 1n < head ? from + CHUNK - 1n : head;
     const logs = await limitedCall(() =>
-      bookClient.getLogs({ address: [...new Set([BOOK, ORACLE, KEEPER_ORACLE, ...vaults])], events: Object.values(EV), fromBlock: from, toBlock: to }),
+      bookClient.getLogs({ address: [...new Set([BOOK, ORACLE, KEEPER_ORACLE, ...vaults, ...(ZERO.test(TIMELOCK) ? [] : [TIMELOCK])])], events: Object.values(EV), fromBlock: from, toBlock: to }),
     );
     for (const l of logs as (Log & { eventName: string; args: Record<string, unknown> })[]) apply(l, vaults);
     idx.to = to;
@@ -187,6 +205,19 @@ function apply(l: Log & { eventName: string; args: Record<string, unknown> }, va
       break;
     case "OwnerSet":
       if (BOOK_V2) idx.admin.push({ block, tx, what: `owner of ${addr === BOOK.toLowerCase() ? "the book" : addr === ORACLE.toLowerCase() ? "the price oracle" : addr === KEEPER_ORACLE.toLowerCase() ? "the keeper oracle" : "a vault"} set to ${String(a.owner).slice(0, 10)}…` });
+      break;
+    case "UnderlyingSet":
+      if (addr === BOOK.toLowerCase()) idx.admin.push({ block, tx, what: `${a.allowed ? "listed" : "delisted"} ${hexToString(a.underlying as `0x${string}`, { size: 32 })} on the book` });
+      break;
+    case "Queued":
+      if (addr === TIMELOCK.toLowerCase())
+        idx.admin.push({ block, tx, what: `queued: ${describeCall(String(a.target), a.data as `0x${string}`)}, can run from ${new Date(Number(a.eta) * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC` });
+      break;
+    case "Executed":
+      if (addr === TIMELOCK.toLowerCase()) idx.admin.push({ block, tx, what: `executed: ${describeCall(String(a.target), a.data as `0x${string}`)}` });
+      break;
+    case "Cancelled":
+      if (addr === TIMELOCK.toLowerCase()) idx.admin.push({ block, tx, what: "a queued action was cancelled" });
       break;
     case "PriceCorrected": {
       const asset = assetFromB32(a.underlying as string);

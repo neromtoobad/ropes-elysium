@@ -43,7 +43,7 @@ export default function Home({ rounds }: { rounds: number | null }) {
               is an <em>expiry</em>.
             </h1>
           )}
-          <p>ROPES is an options exchange for {IS_MAINNET ? "HYPE and ETH" : "HYPE"}. Pick a price on the rope, buy or sell, and get paid on Hyperliquid&apos;s price at expiry. All onchain.</p>
+          <p>ROPES is an options exchange for {IS_MAINNET ? "HYPE and KNTQ, Kinetiq's token" : "HYPE"}. Pick a price on the rope, buy or sell, and get paid on Hyperliquid&apos;s price at expiry. All onchain.</p>
           <div className="ctas">
             <Link href="/trade" className="rb-btn big">
               Open the book

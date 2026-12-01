@@ -211,7 +211,7 @@ export const TOOLS: Anthropic.Beta.BetaTool[] = [
               strike: { type: "number", description: "A strike from read_chain, in dollars." },
               type: { type: "string", enum: ["call", "put"] },
               side: { type: "string", enum: ["buy", "sell"], description: "sell = write (locks the strike in tUSDC per option until expiry)." },
-              qty: { type: "number", description: "Options. One option is one coin. At least 0.1, in steps of 0.01." },
+              qty: { type: "number", description: "Options. One option is one coin (100 KNTQ for 100KNTQ). At least 0.1, in steps of 0.01." },
             },
             required: ["strike", "type", "side", "qty"],
             additionalProperties: false,
@@ -253,7 +253,7 @@ export async function runTool(name: string, raw: unknown, ctx: ToolCtx): Promise
   const input = (raw ?? {}) as Record<string, unknown>;
   const asset = input.asset as Asset;
   const kind = input.kind as Kind;
-  if ("asset" in input && !isAsset(asset)) throw new Error("asset must be HYPE, BTC or ETH");
+  if ("asset" in input && !isAsset(asset)) throw new Error(`asset must be ${ASSET_SYMS.join(", ")}`);
   if ("kind" in input && !KINDS.some((k) => k.id === kind)) throw new Error("kind must be 5m, 15m, 1h or 1d");
 
   if (name === "read_market") {

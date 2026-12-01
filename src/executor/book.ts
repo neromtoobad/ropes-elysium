@@ -56,6 +56,7 @@ const SEED: Record<Asset, number> = {
   HYPE: Number(process.env.VAULT_SEED_USDC ?? "20000"),
   BTC: Number(process.env.VAULT_SEED_USDC_BTC ?? "200000"),
   ETH: Number(process.env.VAULT_SEED_USDC_ETH ?? "60000"),
+  "100KNTQ": 0, // mainnet only: no vault
 };
 
 /* ------------------------------------------------------------ memory */
@@ -174,7 +175,18 @@ async function freshBeats(prefix: string, maxAgeMs: number): Promise<string[]> {
 /* ------------------------------------------------------------ jobs */
 
 /** 1. List the next expiries' strikes around the money, for the asset and kinds someone is viewing. */
+/** Whether the book takes this underlying yet (a new market waits out the timelock). Cached a minute. */
+const allowedAt = new Map<Asset, { ok: boolean; at: number }>();
+async function listed(asset: Asset): Promise<boolean> {
+  const c = allowedAt.get(asset);
+  if (c && Date.now() - c.at < 60_000) return c.ok;
+  const ok = await publicClient.readContract({ address: BOOK, abi: bookAbi, functionName: "underlyingAllowed", args: [assetOf(asset).b32] });
+  allowedAt.set(asset, { ok, at: Date.now() });
+  return ok;
+}
+
 async function roll(asset: Asset, spot: number, viewing: Set<string>, budget: { tx: number }) {
+  if (!(await listed(asset))) return;
   const now = Math.floor(Date.now() / 1000);
   const b32 = assetOf(asset).b32;
   // On mainnet the daily gas cap decides what gets listed: the 1-day expiry first (it stays

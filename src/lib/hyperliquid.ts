@@ -32,6 +32,28 @@ async function info<T>(body: unknown, timeoutMs = 2500): Promise<T> {
   return (await res.json()) as T;
 }
 
+/**
+ * Where each listed underlying is read on Hyperliquid. Most are a perp of the
+ * same name. 100KNTQ is a basket of 100 Kinetiq tokens, read from the
+ * KNTQ/USDC spot pair (`@334`) and multiplied by 100: one KNTQ (~$0.28) is
+ * below the book's $0.001 price step for short options, 100 of them is not.
+ * The scaling is exact (decimal strings, bigints), so a posted price still
+ * equals 100 × Hyperliquid's published candle open to the last digit.
+ */
+const FEEDS: Record<string, { coin: string; mult: bigint; spot?: true }> = {
+  "100KNTQ": { coin: "@334", mult: 100n, spot: true },
+};
+export const feedOf = (asset: string) => FEEDS[asset] ?? { coin: asset, mult: 1n };
+
+/** A Hyperliquid decimal string times an integer, back as a decimal string. */
+function scaleStr(s: string, mult: bigint): string {
+  if (mult === 1n) return s;
+  const v = toE8(s) * mult;
+  const whole = v / 10n ** 8n;
+  const frac = (v % 10n ** 8n).toString().padStart(8, "0").replace(/0+$/, "");
+  return frac ? `${whole}.${frac}` : `${whole}`;
+}
+
 export interface Mark {
   /** Mid price as Hyperliquid quotes it, e.g. 95.1425 */
   price: number;
@@ -49,10 +71,12 @@ export function toE8(s: string): bigint {
 
 /** The live mid for `asset`. Throws if Hyperliquid does not list it. */
 export async function readMark(asset: string): Promise<Mark> {
-  const dex = dexOf(asset);
+  const { coin, mult } = feedOf(asset);
+  const dex = dexOf(coin);
   const mids = await info<Record<string, string>>(dex ? { type: "allMids", dex } : { type: "allMids" });
-  const s = mids[asset];
-  if (!s) throw new Error(`hyperliquid lists no mid for ${asset}`);
+  const raw = mids[coin];
+  if (!raw) throw new Error(`hyperliquid lists no mid for ${asset}`);
+  const s = scaleStr(raw, mult);
   return { price: Number(s), raw: toE8(s), sourceMs: BigInt(Date.now()) };
 }
 
@@ -60,10 +84,13 @@ type Candle = { t: number; T: number; o: string; c: string; h: string; l: string
 
 /** One-minute candles over [startMs, endMs]. */
 export async function candles(asset: string, startMs: number, endMs: number): Promise<Candle[]> {
-  return info<Candle[]>({
+  const { coin, mult } = feedOf(asset);
+  const cs = await info<Candle[]>({
     type: "candleSnapshot",
-    req: { coin: asset, interval: "1m", startTime: startMs, endTime: endMs },
+    req: { coin, interval: "1m", startTime: startMs, endTime: endMs },
   }, 5000);
+  if (mult === 1n) return cs;
+  return cs.map((c) => ({ ...c, o: scaleStr(c.o, mult), c: scaleStr(c.c, mult), h: scaleStr(c.h, mult), l: scaleStr(c.l, mult) }));
 }
 
 /**
@@ -113,8 +140,17 @@ export async function candleOpen(asset: string, minuteStartMs: number, waitMs = 
   }
 }
 
-/** Live mark, oracle and yesterday's price for a main-dex perp, for display (24h change). */
+/** Live mark, oracle and yesterday's price, for display (24h change). */
 export async function assetCtx(asset: string): Promise<{ mark: number; oracle: number; prevDay: number }> {
+  const feed = feedOf(asset);
+  if (feed.spot) {
+    // spot pairs have no oracle price: the mark stands in for it
+    const [, ctxs] = await info<[unknown, { coin: string; markPx: string; prevDayPx: string }[]]>({ type: "spotMetaAndAssetCtxs" });
+    const c = ctxs.find((x) => x.coin === feed.coin);
+    if (!c) throw new Error(`hyperliquid lists no spot ${feed.coin}`);
+    const m = Number(scaleStr(c.markPx, feed.mult));
+    return { mark: m, oracle: m, prevDay: Number(scaleStr(c.prevDayPx, feed.mult)) };
+  }
   const [meta, ctxs] = await info<[{ universe: { name: string }[] }, { markPx: string; oraclePx: string; prevDayPx: string }[]]>({ type: "metaAndAssetCtxs" });
   const i = meta.universe.findIndex((u) => u.name === asset);
   if (i < 0) throw new Error(`hyperliquid lists no perp ${asset}`);

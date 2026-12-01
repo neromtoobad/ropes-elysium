@@ -10,7 +10,8 @@ export const PATCH_NOTES: PatchNote[] = [
     date: "2026-12-01",
     title: "Mainnet beta",
     items: [
-      "playropes.xyz now runs on Elysium mainnet with real USDC: HYPE and ETH options, 5-minute, 15-minute, 1-hour and 1-day expiries.",
+      "playropes.xyz now runs on Elysium mainnet with real USDC: HYPE options, 5-minute, 15-minute, 1-hour and 1-day expiries.",
+      "Kinetiq's token comes next as 100KNTQ (one option is 100 KNTQ, priced from Hyperliquid's KNTQ/USDC pair). Adding it goes through the 48-hour timelock, in public on /proof.",
       "It is a beta before an outside audit, so the contracts cap it: $500 a wallet, $2,000 a series, $10,000 in the whole book.",
       "Every owner change waits 48 hours in public, a guardian can pause new business at once, and exits keep working while paused. Nobody can move funds out of the book.",
       "The backstop vaults start empty, so the book is traders' own orders until people deposit.",

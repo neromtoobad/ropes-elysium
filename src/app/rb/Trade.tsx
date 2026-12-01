@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { formatEther, type Address } from "viem";
 import { EXPIRIES as ALL_EXPIRIES, BOOK_EXPIRIES, chain, quote, countdown, secondsToExpiry, px, type Expiry } from "@/lib/options";
-import { KINDS, ASSETS, assetOf, isAsset, fmtK, kindOfExpiry, type Asset, type SeriesQuote, type Level, type Kind } from "@/lib/book";
+import { KINDS, ASSETS, assetOf, isAsset, fmtK, kindOfExpiry, unitOf, type Asset, type SeriesQuote, type Level, type Kind } from "@/lib/book";
 import type { ChainView, Position, OpenOrder, Trade as PastTrade } from "@/lib/bookRead";
 import { COLLATERAL, EXPLORER, IS_MAINNET, CASH } from "@/lib/elysium";
 import { useAccount, connect, mintTestUsdc, gasBalance, collateralBalance, useHasWallet } from "@/app/wallet";
@@ -37,6 +37,10 @@ interface Line {
  * and ask is a real resting order: traders', or the backstop vault's, which
  * quotes the series someone has open. Settles on Hyperliquid's price.
  */
+/** A market the book does not take yet: adding one is an owner action, so it waits the public timelock. */
+const NOT_LISTED = (a: Asset) =>
+  `${assetOf(a).name} options open once the book lists ${a}. Adding a market is an owner action, so it waits a public 48-hour timelock; it shows on /proof.`;
+
 export default function Trade() {
   const [asset, setAssetState] = useState<Asset>("HYPE");
   const price = usePrice(3000, asset);
@@ -167,6 +171,7 @@ export default function Trade() {
   // What the button does, given the side and what the wallet already holds.
   const action: { label: string; run: (() => Promise<string>) | null; why?: string } = (() => {
     if (!account) return { label: "Connect wallet", run: null };
+    if (book.data && !book.data.listed) return { label: "Not listed yet", run: null, why: NOT_LISTED(asset) };
     if (!series) return { label: live ? "Pick a listed strike" : "Listing this expiry…", run: null, why: live ? undefined : "The keeper lists series while someone has this page open. Give it a few seconds." };
     if (secsLeft <= 0) return { label: "Expired", run: null };
     if (!qty || qty < (book.data?.fees.minQty ?? 0.1)) return { label: "Enter a size", run: null };
@@ -315,7 +320,7 @@ export default function Trade() {
                   </>
                 ) : (
                   <>
-                    {book.error ? "Can't reach the book right now. " : "Listing this expiry onchain… "}Faded prices are the model (Black-Scholes on the live Hyperliquid price) until the series are listed.
+                    {book.error ? "Can't reach the book right now. " : book.data && !book.data.listed ? `${NOT_LISTED(asset)} ` : "Listing this expiry onchain… "}Faded prices are the model (Black-Scholes on the live Hyperliquid price) until the series are listed.
                   </>
                 )}
               </p>
@@ -364,7 +369,7 @@ export default function Trade() {
             </div>
             <div>
               <label className="rb-label" htmlFor="sz">
-                options (1 {asset} each)
+                options ({unitOf(asset)} each)
               </label>
               <div className="rb-field">
                 <input id="sz" inputMode="decimal" value={size} onChange={(e) => setSize(e.target.value.replace(/[^0-9.]/g, ""))} />

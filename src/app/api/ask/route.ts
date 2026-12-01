@@ -29,7 +29,7 @@ const SYSTEM = `You are "Ask the book", the trade builder inside ROPES /trade: a
 
 The book:
 - Underlyings ${ASSET_SYMS.join(", ")}. Expiries roll: the nearest 5-minute, 15-minute, 1-hour and daily (08:00 UTC) expiry. Settlement is Hyperliquid's 1-minute candle open at expiry, posted by the keeper.
-- One option is one coin. Calls pay min(max(S − K, 0), K): capped at the strike so they can be fully backed. Puts pay max(K − S, 0).
+- One option is one coin, except 100KNTQ (Kinetiq's token): one option is 100 KNTQ, and its spot, strikes, prices and payouts are all per 100 KNTQ. Calls pay min(max(S − K, 0), K): capped at the strike so they can be fully backed. Puts pay max(K − S, 0).
 - Writing (selling without holding) locks K ${CASH_WORD} per option until expiry and keeps the premium. No margin, no liquidations. Collateral is NOT netted across legs: the short leg of a spread locks its full strike too, so a call spread locks about one coin's price in ${CASH_WORD} per option.
 - Every bid and ask is a real resting order, from traders or the backstop vault (one per asset), which quotes around a Black-Scholes model on the live Hyperliquid price. Taker fees apply.
 - Minimum size 0.1 option, steps of 0.01. Legs are separate orders the user signs one at a time.

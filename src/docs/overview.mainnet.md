@@ -1,7 +1,7 @@
 # Overview
 > The onchain options exchange for Hyperliquid, in mainnet beta. What ROPES is, what works today, and what doesn't yet.
 
-ROPES is an **options exchange for HYPE and ETH**, built on **Elysium**, Kinetiq's Hyperliquid L2. You buy or sell calls and puts that expire anywhere from five minutes to one day out, and get paid on Hyperliquid's own price at expiry.
+ROPES is an **options exchange for HYPE and KNTQ** (Kinetiq's token), built on **Elysium**, Kinetiq's Hyperliquid L2. You buy or sell calls and puts that expire anywhere from five minutes to one day out, and get paid on Hyperliquid's own price at expiry.
 
 Everything that touches money happens inside the contracts: the order book matches, the collateral is locked, and every expiry settles there. Nobody runs a matching engine on a server.
 
@@ -20,8 +20,8 @@ Every owner action (caps, fees, listings, a new owner) is queued in public and c
 
 ## What works today
 
-- **The trade screen** lists HYPE and ETH options on the onchain book, with a model price on the live Hyperliquid price and the payoff of any order before you place it.
-- **The backstop vaults** (one per market) quote both sides once depositors fund them. They start empty: until then, the book is traders' own orders.
+- **The trade screen** lists HYPE and KNTQ options on the onchain book (KNTQ as 100KNTQ: one option is 100 KNTQ, priced from Hyperliquid's KNTQ/USDC spot pair), with a model price on the live Hyperliquid price and the payoff of any order before you place it.
+- **The backstop vault** for HYPE quotes both sides once depositors fund it; KNTQ has no vault. They start empty: until then, the book is traders' own orders.
 - **Settlement**: the keeper posts Hyperliquid's 1-minute candle open at expiry; it is final 10 minutes later. A post more than 20% from the last one is refused by the contract, and a guardian can dispute a price inside its window.
 - **/proof** reads the chain: every settlement checked against Hyperliquid's candle, the caps and how much of them is used, who can do what, and a log of every admin action.
 

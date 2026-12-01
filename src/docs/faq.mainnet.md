@@ -16,6 +16,9 @@ Traders, on the order book. The trade screen shows a model price next to each se
 **Where does the settlement price come from?**
 The open of Hyperliquid's own 1-minute candle at expiry, posted by the keeper and final 10 minutes later. Anyone can check it on [/proof](/proof). When Elysium's HyperCore precompile goes live, the contract reads it directly.
 
+**What is 100KNTQ?**
+Kinetiq's token, KNTQ, in lots of 100. One option is 100 KNTQ, so its spot, strikes and prices are per 100 KNTQ: $28 there means $0.28 a token. A single KNTQ is too cheap for the book's $0.001 price step on short expiries. It settles on Hyperliquid's KNTQ/USDC 1-minute candle open, times 100.
+
 **Why is the book thin?**
 The backstop vaults start empty: they only quote once people deposit. Until then, every order on the book is another trader's.
 

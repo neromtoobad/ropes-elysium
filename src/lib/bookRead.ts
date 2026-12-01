@@ -207,6 +207,17 @@ export interface ChainView {
   expiries: { expiry: number; kind: Kind; series: number }[];
   expiry: number | null;
   series: SeriesQuote[];
+  /** False while a new market waits out the timelock before the book takes it. */
+  listed: boolean;
+}
+
+const allowedAt = new Map<Asset, { ok: boolean; at: number }>();
+async function underlyingListed(asset: Asset): Promise<boolean> {
+  const c = allowedAt.get(asset);
+  if (c && Date.now() - c.at < 60_000) return c.ok;
+  const ok = await read<boolean>({ address: BOOK, abi: bookAbi, functionName: "underlyingAllowed", args: [assetOf(asset).b32] });
+  allowedAt.set(asset, { ok, at: Date.now() });
+  return ok;
 }
 
 /** Every live expiry of one asset, and the full chain (with depth) for one of them. */
@@ -229,7 +240,8 @@ export async function chainView(asset: Asset, expiry?: number): Promise<ChainVie
   await loadDepths(chosen, 5);
   const series = chosen.map((id) => quote(id));
   series.sort((a, b) => a.strike - b.strike || Number(b.isCall) - Number(a.isCall));
-  return { asset, book: BOOK, vault: assetOf(asset).vault, now, fees: { maker: f.maker, taker: f.taker, minQty: f.minQty }, expiries, expiry: pick, series };
+  const listed = series.length > 0 || (await underlyingListed(asset).catch(() => true));
+  return { asset, book: BOOK, vault: assetOf(asset).vault, now, fees: { maker: f.maker, taker: f.taker, minQty: f.minQty }, expiries, expiry: pick, series, listed };
 }
 
 const fillEvent = parseAbiItem(
