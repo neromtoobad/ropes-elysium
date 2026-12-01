@@ -17,6 +17,7 @@
     "contracts:test": "forge test"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.15.0",
     "@prisma/client": "6.19.3",
     "dotenv": "^17.4.2",
     "marked": "^14.1.4",

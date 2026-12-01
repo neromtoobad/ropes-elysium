@@ -10,6 +10,7 @@ import { COLLATERAL, EXPLORER } from "@/lib/elysium";
 import { useAccount, connect, mintTestUsdc, gasBalance, collateralBalance, useHasWallet } from "@/app/wallet";
 import { buy, sell, write, buyBack, cancel, redeem, claim, explain } from "./bookTx";
 import { Nav, Footer, usePrice, useNow, type Price } from "./Chrome";
+import Ask, { type LoadLeg } from "./Ask";
 
 type Side = "call" | "put";
 type Dir = "buy" | "sell";
@@ -54,6 +55,9 @@ export default function Trade() {
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string; tx?: string } | null>(null);
   const k$ = (v: number) => fmtK(asset, v);
+  // A leg from "Ask the book" waiting to land in the ticket once its asset, expiry and strike are on screen.
+  const [pending, setPending] = useState<{ id: string; leg: number; asset: Asset; kind: Book; expiry: number; strike: number; side: Side; dir: Dir; qty: number; px: number; at: number } | null>(null);
+  const [loaded, setLoaded] = useState<{ id: string; leg: number } | null>(null);
 
   // ?asset=BTC opens that market; switching keeps the URL shareable.
   const setAsset = useCallback((a: Asset) => {
@@ -101,11 +105,48 @@ export default function Trade() {
 
   // Default to the call just above the price; re-anchor when the strike grid changes.
   useEffect(() => {
-    if (!spot || !lines.length) return;
+    if (!spot || !lines.length || pending) return;
     if (pick && lines.some((r) => r.strike === pick.strike)) return;
     const above = [...lines].reverse().find((r) => r.strike >= spot) ?? lines[0];
     setPick({ strike: above.strike, side: "call" });
-  }, [lines, spot, pick]);
+  }, [lines, spot, pick, pending]);
+
+  const loadLeg: LoadLeg = useCallback(
+    (p, i) => {
+      const l = p.legs[i];
+      if (p.asset !== asset) setAsset(p.asset);
+      setExp(p.kind as Book);
+      setLoaded(null);
+      setPending({ id: p.id, leg: i, asset: p.asset, kind: p.kind as Book, expiry: p.expiry, strike: l.strike, side: l.isCall ? "call" : "put", dir: l.dir, qty: l.qty, px: l.px, at: Date.now() });
+    },
+    [asset, setAsset],
+  );
+
+  // Land the pending leg: same asset and expiry on screen, and the strike in the chain.
+  useEffect(() => {
+    if (!pending) return;
+    if (asset !== pending.asset || exp !== pending.kind || !book.data || book.data.asset !== pending.asset) return;
+    if (!lines.some((r) => Math.abs(r.strike - pending.strike) < 1e-6)) {
+      if (Date.now() - pending.at > 15_000) {
+        setPending(null);
+        setMsg({ ok: false, text: "That strike isn't on this expiry any more. Ask again for a fresh price." });
+      }
+      return;
+    }
+    setPick({ strike: pending.strike, side: pending.side });
+    setDir(pending.dir);
+    setKind("limit");
+    setSize(String(pending.qty));
+    setLimit(String(pending.px));
+    setLoaded({ id: pending.id, leg: pending.leg });
+    setMsg(
+      book.data.expiry && book.data.expiry !== pending.expiry
+        ? { ok: false, text: `That expiry has passed; loaded on the next one (${hhmm(book.data.expiry * 1000)} UTC). Check the price.` }
+        : null,
+    );
+    setPending(null);
+    document.querySelector(".rb-trade .ticket")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [pending, asset, exp, book.data, lines]);
 
   const line = pick ? lines.find((l) => l.strike === pick.strike) ?? null : null;
   const series = line && pick ? (pick.side === "call" ? line.call : line.put) : null;
@@ -164,6 +205,7 @@ export default function Trade() {
   );
 
   const choose = (l: Line, side: Side, d: Dir) => {
+    setLoaded(null);
     setPick({ strike: l.strike, side });
     setDir(d);
     setLimit(null);
@@ -224,6 +266,8 @@ export default function Trade() {
               ))}
             </div>
           </div>
+
+          <Ask asset={asset} kind={exp} account={account} onLoad={loadLeg} loaded={loaded} />
 
           {view !== "chain" && (
             <Chart asset={asset} bars={bars} spot={spot} strikes={lines.map((r) => r.strike)} picked={pick?.strike ?? null} left={secsLeft} now={now} tall={view === "chart"} />

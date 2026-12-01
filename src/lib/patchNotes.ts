@@ -8,6 +8,16 @@ export type PatchNote = { date: string; title: string; items: string[] };
 export const PATCH_NOTES: PatchNote[] = [
   {
     date: "2026-12-01",
+    title: "Ask the book",
+    items: [
+      "Describe a view on /trade in plain words (\"ETH makes a big move either way this hour\") and Claude builds the trade on the live book: a call, a put, a straddle, a written option, or a spread.",
+      "It reads the chain with tools and you see each read as it happens. Every number on the card (cost, collateral, max profit and loss, breakevens, the model's chance of profit) is computed in code from the live bids and asks, not written by the model.",
+      "Load any leg into the ticket and sign it yourself. It never trades, holds keys or tells you which way the price will go.",
+      "Ask it to explain your positions or your last trade: it reads your fills and the settlement price.",
+    ],
+  },
+  {
+    date: "2026-12-01",
     title: "BTC and ETH options",
     items: [
       "BTC and ETH join HYPE on /trade: the same 5-minute, 15-minute, 1-hour and 1-day expiries, settled on Hyperliquid's 1-minute candle open.",
