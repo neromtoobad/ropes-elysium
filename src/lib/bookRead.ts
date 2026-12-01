@@ -11,7 +11,7 @@
 import { createPublicClient, http, parseAbi, parseAbiItem, type Address } from "viem";
 import { elysium, RPC_URL, COLLATERAL } from "./elysium";
 import {
-  BOOK, VAULT, LENS, QTY_ONE, USDC, bookAbi, vaultAbi,
+  BOOK, LENS, QTY_ONE, USDC, bookAbi, vaultAbi, assetOf, assetFromB32, type Asset,
   kindOfExpiry, e8ToNum, usdcToNum, type SeriesInfo, type SeriesQuote, type Level, type Kind,
 } from "./book";
 
@@ -72,9 +72,9 @@ function once<T>(key: string, fn: () => Promise<T>): Promise<T> {
 
 /* ------------------------------------------------------------ series terms */
 
-interface Terms { id: number; expiry: number; strikeE8: bigint; isCall: boolean }
+interface Terms { id: number; underlying: Asset; expiry: number; strikeE8: bigint; isCall: boolean }
 interface Live { state: number; longSupply: bigint; settlementPrice: bigint; posted: bigint; ready: boolean; at: number }
-interface Row { id: bigint; s: { expiry: bigint; strike: bigint; isCall: boolean; state: number; settlementPrice: bigint; longSupply: bigint }; posted: bigint; ready: boolean }
+interface Row { id: bigint; s: { underlying: `0x${string}`; expiry: bigint; strike: bigint; isCall: boolean; state: number; settlementPrice: bigint; longSupply: bigint }; posted: bigint; ready: boolean }
 
 const terms = new Map<number, Terms>();
 const live = new Map<number, Live>();
@@ -104,7 +104,7 @@ async function loadSeries(ids: number[], maxAgeMs = 15_000) {
     const rows = await read<Row[]>({ address: LENS, abi: lensAbi, functionName: "series", args: [BOOK, chunk.map(BigInt)] });
     for (const r of rows) {
       const id = Number(r.id);
-      terms.set(id, { id, expiry: Number(r.s.expiry), strikeE8: BigInt(r.s.strike), isCall: r.s.isCall });
+      terms.set(id, { id, underlying: assetFromB32(r.s.underlying) ?? "HYPE", expiry: Number(r.s.expiry), strikeE8: BigInt(r.s.strike), isCall: r.s.isCall });
       live.set(id, { state: r.s.state, longSupply: r.s.longSupply, settlementPrice: r.s.settlementPrice, posted: r.posted, ready: r.ready, at: Date.now() });
     }
   }
@@ -129,6 +129,7 @@ function info(id: number): SeriesInfo {
   }
   return {
     id,
+    underlying: t.underlying,
     expiry: t.expiry,
     strike: e8ToNum(t.strikeE8),
     strikeE8: t.strikeE8.toString(),
@@ -198,6 +199,7 @@ async function fees() {
 }
 
 export interface ChainView {
+  asset: Asset;
   book: Address;
   vault: Address | null;
   now: number;
@@ -207,8 +209,8 @@ export interface ChainView {
   series: SeriesQuote[];
 }
 
-/** Every live expiry, and the full chain (with depth) for one of them. */
-export async function chainView(expiry?: number): Promise<ChainView> {
+/** Every live expiry of one asset, and the full chain (with depth) for one of them. */
+export async function chainView(asset: Asset, expiry?: number): Promise<ChainView> {
   const f = await fees();
   const ids = await liveSeriesIds();
   await once(`load:${ids.join(",")}`, () => loadSeries(ids));
@@ -216,7 +218,7 @@ export async function chainView(expiry?: number): Promise<ChainView> {
   const byExpiry = new Map<number, number[]>();
   for (const id of ids) {
     const t = terms.get(id);
-    if (!t || t.expiry <= now) continue;
+    if (!t || t.expiry <= now || t.underlying !== asset) continue;
     byExpiry.set(t.expiry, [...(byExpiry.get(t.expiry) ?? []), id]);
   }
   const expiries = [...byExpiry.entries()]
@@ -227,7 +229,7 @@ export async function chainView(expiry?: number): Promise<ChainView> {
   await loadDepths(chosen, 5);
   const series = chosen.map((id) => quote(id));
   series.sort((a, b) => a.strike - b.strike || Number(b.isCall) - Number(a.isCall));
-  return { book: BOOK, vault: VAULT, now, fees: { maker: f.maker, taker: f.taker, minQty: f.minQty }, expiries, expiry: pick, series };
+  return { asset, book: BOOK, vault: assetOf(asset).vault, now, fees: { maker: f.maker, taker: f.taker, minQty: f.minQty }, expiries, expiry: pick, series };
 }
 
 const fillEvent = parseAbiItem(
@@ -245,6 +247,7 @@ export async function seriesView(id: number) {
   await loadDepths([id], 10);
   const q = quote(id, 10);
   let fair: number | null = null;
+  const VAULT = assetOf(q.underlying).vault;
   if (VAULT && q.state === 1 && q.expiry > Date.now() / 1000) {
     try {
       const [, , f] = await read<[bigint, bigint, bigint]>({ address: VAULT, abi: vaultAbi, functionName: "quoteFor", args: [BigInt(id)] });
@@ -479,6 +482,7 @@ const vaultParams = parseAbi([
 export interface VaultSeries extends SeriesInfo { long: number; short: number; fair: number | null; bid: number | null; ask: number | null }
 export interface VaultEvent { kind: "deposit" | "withdraw" | "harvest"; who: string | null; seriesId: number | null; amount: number; shares: number | null; tx: string; block: number }
 export interface VaultView {
+  asset: Asset;
   address: string;
   nav: number; // tUSDC
   totalShares: number;
@@ -486,7 +490,7 @@ export interface VaultView {
   idle: number; // tUSDC withdrawable now
   committed: number; // tUSDC locked behind quotes and short positions
   maxCommitted: number;
-  mark: number | null; // HYPE, as last pushed by the keeper
+  mark: number | null; // the asset's price, as last pushed by the keeper
   markAgeSecs: number | null;
   maxStaleSecs: number;
   sigma: number; // annualised
@@ -499,17 +503,18 @@ export interface VaultView {
 }
 export interface VaultWallet { shares: number; value: number; usdc: number; allowance: number }
 
-let vaultCache: { at: number; v: VaultView } | null = null;
+const vaultCache = new Map<Asset, { at: number; v: VaultView }>();
 const VAULT_EVENT_BLOCKS = 200_000n; // ≈ 4 days of blocks
 
 const VAULT_SHARES = 1e6; // shares use tUSDC's 6 decimals (1:1 at the first deposit)
 
-/** Everything the /vault page shows, in two multicalls and one log read, cached 8 s. */
-export async function vaultView(): Promise<VaultView> {
-  if (!VAULT) throw new Error("no vault configured");
-  if (vaultCache && Date.now() - vaultCache.at < 8_000) return vaultCache.v;
-  const V = VAULT;
-  return once("vault", async () => {
+/** Everything the /vault page shows for one asset's vault, in two multicalls and one log read, cached 8 s. */
+export async function vaultView(asset: Asset): Promise<VaultView> {
+  const V = assetOf(asset).vault;
+  if (!V) throw new Error(`no ${asset} vault configured`);
+  const c = vaultCache.get(asset);
+  if (c && Date.now() - c.at < 8_000) return c.v;
+  return once(`vault:${asset}`, async () => {
     const C = await collateralAddress();
     const call = (functionName: string, args: unknown[] = [], abi: unknown = vaultAbi, address: Address = V) => ({ address, abi, functionName, args });
     const head = await limited(() =>
@@ -562,6 +567,7 @@ export async function vaultView(): Promise<VaultView> {
     const totalShares = Number(r<bigint>(1, 0n)) / VAULT_SHARES;
     const markAt = Number(r<bigint>(6, 0n));
     const v: VaultView = {
+      asset,
       address: V,
       nav,
       totalShares,
@@ -608,15 +614,15 @@ export async function vaultView(): Promise<VaultView> {
         .slice(0, 20),
       at: Date.now(),
     };
-    vaultCache = { at: Date.now(), v };
+    vaultCache.set(asset, { at: Date.now(), v });
     return v;
   });
 }
 
 /** One wallet's stake in the vault, plus what it needs to deposit (balance, allowance). */
-export async function vaultWallet(wallet: Address): Promise<VaultWallet> {
-  if (!VAULT) throw new Error("no vault configured");
-  const V = VAULT;
+export async function vaultWallet(asset: Asset, wallet: Address): Promise<VaultWallet> {
+  const V = assetOf(asset).vault;
+  if (!V) throw new Error(`no ${asset} vault configured`);
   const C = await collateralAddress();
   const [shares, usdc, allowance] = await limited(() =>
     client.multicall({
@@ -629,7 +635,7 @@ export async function vaultWallet(wallet: Address): Promise<VaultWallet> {
       ],
     }),
   );
-  const v = await vaultView();
+  const v = await vaultView(asset);
   const s = Number(shares) / VAULT_SHARES;
   return { shares: s, value: s * v.sharePrice, usdc: usdcToNum(usdc), allowance: usdcToNum(allowance) };
 }

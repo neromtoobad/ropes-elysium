@@ -51,8 +51,8 @@ export default async function PnlPage({ params }: Props) {
               <a className="rb-btn big" href={intent} target="_blank" rel="noreferrer">
                 Share on X
               </a>
-              <Link className="rb-btn big ghost" href="/trade">
-                Trade HYPE options
+              <Link className="rb-btn big ghost" href={trade.series.underlying && trade.series.underlying !== "HYPE" ? `/trade?asset=${trade.series.underlying}` : "/trade"}>
+                Trade {trade.series.underlying ?? "HYPE"} options
               </Link>
             </div>
             <p className="rb-mono rb-faint small">
@@ -68,7 +68,7 @@ export default async function PnlPage({ params }: Props) {
             <h1>No trade found</h1>
             <p className="rb-mono rb-faint small">This wallet has no fills on that series in the last day.</p>
             <Link className="rb-btn big" href="/trade">
-              Trade HYPE options
+              Trade options
             </Link>
           </>
         )}

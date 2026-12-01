@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
-/** Live HYPE from /api/price (Hyperliquid mark + the vault's volatility). Polls every 3 s. */
+/** A live price from /api/price (Hyperliquid mark + realised volatility). Polls every 3 s; HYPE unless told otherwise. */
 export interface Price {
   asset: string;
   price: number;
@@ -13,14 +13,15 @@ export interface Price {
   at: number;
 }
 
-export function usePrice(everyMs = 3000) {
+export function usePrice(everyMs = 3000, asset = "HYPE") {
   const [p, setP] = useState<Price | null>(null);
   useEffect(() => {
     let alive = true;
+    setP((old) => (old && old.asset !== asset ? null : old));
     const load = () =>
-      fetch("/api/price")
+      fetch(`/api/price?asset=${asset}`)
         .then((r) => (r.ok ? r.json() : null))
-        .then((j) => alive && j?.price && setP(j))
+        .then((j) => alive && j?.price && j.asset === asset && setP(j))
         .catch(() => {});
     load();
     const t = setInterval(load, everyMs);
@@ -28,7 +29,7 @@ export function usePrice(everyMs = 3000) {
       alive = false;
       clearInterval(t);
     };
-  }, [everyMs]);
+  }, [everyMs, asset]);
   return p;
 }
 
@@ -110,7 +111,7 @@ export function SiteBar({ tight, inset, price: given, extra }: { tight?: boolean
       <div className="rb-right">
         <span className="rb-pill rb-num rbar-price">
           <i />
-          HYPE {price ? "$" + price.price.toFixed(2) : "…"}
+          {price?.asset ?? "HYPE"} {price ? "$" + (price.price >= 1000 ? Math.round(price.price).toLocaleString("en-US") : price.price.toFixed(2)) : "…"}
         </span>
         {extra}
         <Link href="/wallet" className="rb-btn">

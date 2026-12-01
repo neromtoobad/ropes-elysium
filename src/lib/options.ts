@@ -71,8 +71,8 @@ export function row(spot: number, strike: number, expiry: Expiry, sigma: number,
 }
 
 /** Strikes on the expiry's grid around spot, highest first. */
-export function chain(spot: number, expiry: Expiry, sigma: number, count = 11, halfSpread = 0.01): ChainRow[] {
-  const { step } = expiryOf(expiry);
+export function chain(spot: number, expiry: Expiry, sigma: number, count = 11, halfSpread = 0.01, stepOverride?: number): ChainRow[] {
+  const step = stepOverride ?? expiryOf(expiry).step;
   const mid = Math.round(spot / step) * step;
   const half = Math.floor(count / 2);
   const rows: ChainRow[] = [];

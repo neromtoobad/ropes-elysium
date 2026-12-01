@@ -8,6 +8,16 @@ export type PatchNote = { date: string; title: string; items: string[] };
 export const PATCH_NOTES: PatchNote[] = [
   {
     date: "2026-12-01",
+    title: "BTC and ETH options",
+    items: [
+      "BTC and ETH join HYPE on /trade: the same 5-minute, 15-minute, 1-hour and 1-day expiries, settled on Hyperliquid's 1-minute candle open.",
+      "Pick the market in the left column. Strikes are spaced for each one: $50 to $1,000 apart on BTC, $2 to $50 on ETH.",
+      "One option is one coin, so the smallest BTC size is 0.1. Writing a BTC option locks its strike in tUSDC: about $6,000 for 0.1.",
+      "Each market has its own backstop vault on /vault, with its own price, spread and caps.",
+    ],
+  },
+  {
+    date: "2026-12-01",
     title: "Share your trades, and back the book",
     items: [
       "Every finished trade gets a card: what you paid, what you got, the result after fees. Tap Share under your positions on /trade and the link unfurls on X.",

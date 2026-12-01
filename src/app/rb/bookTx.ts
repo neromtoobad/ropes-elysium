@@ -8,7 +8,7 @@
 import { BaseError, ContractFunctionRevertedError, erc20Abi, maxUint256, type Address, type Abi } from "viem";
 import { elysiumWallet, publicClient } from "@/app/wallet";
 import { COLLATERAL } from "@/lib/elysium";
-import { BOOK, VAULT, bookAbi, vaultAbi, toTick, toQty, USDC } from "@/lib/book";
+import { BOOK, assetOf, bookAbi, vaultAbi, toTick, toQty, USDC, type Asset } from "@/lib/book";
 
 const REASONS: Record<string, string> = {
   BadPrice: "Prices go in steps of $0.001.",
@@ -125,11 +125,11 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * every few seconds while the ticket is open: retry the simulation until it
  * lands (about 25 s at most) before the wallet pops up.
  */
-async function runFresh(account: Address, functionName: string, args: readonly unknown[], onWait?: () => void) {
+async function runFresh(VAULT: Address, account: Address, functionName: string, args: readonly unknown[], onWait?: () => void) {
   const pc = publicClient();
   for (let i = 0; ; i++) {
     try {
-      await pc.simulateContract({ account, address: VAULT!, abi: vaultAbi, functionName, args } as never);
+      await pc.simulateContract({ account, address: VAULT, abi: vaultAbi, functionName, args } as never);
       break;
     } catch (err) {
       const stale = err instanceof BaseError && err.walk((e) => e instanceof ContractFunctionRevertedError && e.data?.errorName === "StaleMark");
@@ -138,11 +138,12 @@ async function runFresh(account: Address, functionName: string, args: readonly u
       await sleep(2000);
     }
   }
-  return run(account, VAULT!, vaultAbi as Abi, functionName, args);
+  return run(account, VAULT, vaultAbi as Abi, functionName, args);
 }
 
-/** Deposit `dollars` tUSDC for vault shares at NAV. */
-export async function vaultDeposit(account: Address, dollars: number, onWait?: () => void) {
+/** Deposit `dollars` tUSDC into `asset`'s vault for shares at NAV. */
+export async function vaultDeposit(asset: Asset, account: Address, dollars: number, onWait?: () => void) {
+  const VAULT = assetOf(asset).vault;
   if (!VAULT) throw new Error("The vault is not live yet.");
   const assets = BigInt(Math.floor(dollars * USDC));
   const pc = publicClient();
@@ -150,15 +151,16 @@ export async function vaultDeposit(account: Address, dollars: number, onWait?: (
   if (bal < assets) throw new Error(`You hold ${(Number(bal) / USDC).toFixed(2)} tUSDC. Mint test tUSDC on /trade first.`);
   const have = await pc.readContract({ address: COLLATERAL, abi: erc20Abi, functionName: "allowance", args: [account, VAULT] });
   if (have < assets) await run(account, COLLATERAL, erc20Abi as Abi, "approve", [VAULT, maxUint256]);
-  return runFresh(account, "deposit", [assets], onWait);
+  return runFresh(VAULT, account, "deposit", [assets], onWait);
 }
 
-/** Withdraw a fraction (0–1] of your shares, paid in tUSDC at NAV. */
-export async function vaultWithdraw(account: Address, fraction: number, onWait?: () => void) {
+/** Withdraw a fraction (0–1] of your shares in `asset`'s vault, paid in tUSDC at NAV. */
+export async function vaultWithdraw(asset: Asset, account: Address, fraction: number, onWait?: () => void) {
+  const VAULT = assetOf(asset).vault;
   if (!VAULT) throw new Error("The vault is not live yet.");
   const pc = publicClient();
   const mine = await pc.readContract({ address: VAULT, abi: vaultAbi, functionName: "shares", args: [account] });
   const burned = fraction >= 1 ? mine : (mine * BigInt(Math.round(fraction * 10_000))) / 10_000n;
   if (burned === 0n) throw new Error("You have no vault shares.");
-  return runFresh(account, "withdraw", [burned], onWait);
+  return runFresh(VAULT, account, "withdraw", [burned], onWait);
 }

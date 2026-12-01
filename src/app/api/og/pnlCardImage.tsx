@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ImageResponse } from "next/og";
 import type { Trade } from "@/lib/bookRead";
+import { fmtK } from "@/lib/book";
 
 /**
  * The PnL card: what X shows for /pnl/<wallet>/<series>. One trade on the
@@ -33,15 +34,17 @@ const short = (w: string) => `${w.slice(0, 6)}…${w.slice(-4)}`;
 
 export function pnlCardImage(t: Trade | null, wallet: string) {
   const s = t?.series;
+  const u = s?.underlying ?? "HYPE";
+  const spot = (v: number) => (v >= 1000 ? Math.round(v).toLocaleString("en-US") : v.toFixed(2));
   const accent = !t || t.pnl === null ? C.cyan2 : t.pnl >= 0 ? C.up : C.down;
   const kind = s ? `${s.isCall ? "CALL" : "PUT"}` : "";
-  const label = t && s ? `${t.side === "long" ? "LONG" : "WROTE"} ${fmtQty(t.size)} × HYPE ${s.strike.toFixed(2)} ${kind}` : "HYPE OPTIONS";
+  const label = t && s ? `${t.side === "long" ? "LONG" : "WROTE"} ${fmtQty(t.size)} × ${u} ${fmtK(u, s.strike)} ${kind}` : "OPTIONS";
   const statusText = !t
     ? "No trade found"
     : t.status === "closed"
       ? "Closed"
       : t.status === "settled"
-        ? `HYPE settled at $${s!.settlementPrice!.toFixed(2)}`
+        ? `${u} settled at $${spot(s!.settlementPrice!)}`
         : t.status === "settling"
           ? "Expired · settling"
           : "Held · settles at expiry";
@@ -74,7 +77,7 @@ export function pnlCardImage(t: Trade | null, wallet: string) {
             <img src={KNOT} width={64} height={34} alt="" />
             <span style={{ fontSize: 34, fontWeight: 700, letterSpacing: 1 }}>ROPES</span>
           </div>
-          <span style={{ fontFamily: "Mono", fontSize: 18, color: C.faint, letterSpacing: 2 }}>HYPE OPTIONS · ELYSIUM TESTNET</span>
+          <span style={{ fontFamily: "Mono", fontSize: 18, color: C.faint, letterSpacing: 2 }}>{u} OPTIONS · ELYSIUM TESTNET</span>
         </div>
 
         {/* body */}

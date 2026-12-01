@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { assetCtx, sigmaWad } from "@/lib/hyperliquid";
-import { ASSET } from "@/lib/elysium";
+import { isAsset } from "@/lib/book";
 
 /**
  * A light price feed for the new site: Hyperliquid's mark, the 24h change and
@@ -10,15 +10,20 @@ import { ASSET } from "@/lib/elysium";
  */
 export const dynamic = "force-dynamic";
 
-let px: { at: number; mark: number; oracle: number; prevDay: number } | null = null;
-let vol: { at: number; sigma: number } | null = null;
+const pxs = new Map<string, { at: number; mark: number; oracle: number; prevDay: number }>();
+const vols = new Map<string, { at: number; sigma: number }>();
 
-export async function GET() {
+/** GET ?asset=HYPE|BTC|ETH (default HYPE). */
+export async function GET(req: Request) {
+  const a = new URL(req.url).searchParams.get("asset") ?? "HYPE";
+  const ASSET = isAsset(a) ? a : "HYPE";
+  let px = pxs.get(ASSET) ?? null;
+  let vol = vols.get(ASSET) ?? null;
   try {
-    if (!px || Date.now() - px.at > 2_000) px = { at: Date.now(), ...(await assetCtx(ASSET)) };
+    if (!px || Date.now() - px.at > 2_000) pxs.set(ASSET, (px = { at: Date.now(), ...(await assetCtx(ASSET)) }));
     if (!vol || Date.now() - vol.at > 600_000) {
       const perRootSecond = Number(await sigmaWad(ASSET)) / 1e18;
-      vol = { at: Date.now(), sigma: perRootSecond * Math.sqrt(365 * 86_400) };
+      vols.set(ASSET, (vol = { at: Date.now(), sigma: perRootSecond * Math.sqrt(365 * 86_400) }));
     }
     return NextResponse.json({
       asset: ASSET,

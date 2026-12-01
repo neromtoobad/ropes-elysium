@@ -4,12 +4,12 @@ import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { formatEther, type Address } from "viem";
 import { EXPIRIES, chain, quote, countdown, secondsToExpiry, px, type Expiry } from "@/lib/options";
-import { KINDS, kindOfExpiry, type SeriesQuote, type Level, type Kind } from "@/lib/book";
+import { KINDS, ASSETS, assetOf, isAsset, fmtK, kindOfExpiry, type Asset, type SeriesQuote, type Level, type Kind } from "@/lib/book";
 import type { ChainView, Position, OpenOrder, Trade as PastTrade } from "@/lib/bookRead";
 import { COLLATERAL, EXPLORER } from "@/lib/elysium";
 import { useAccount, connect, mintTestUsdc, gasBalance, collateralBalance, useHasWallet } from "@/app/wallet";
 import { buy, sell, write, buyBack, cancel, redeem, claim, explain } from "./bookTx";
-import { Nav, Footer, usePrice, useNow } from "./Chrome";
+import { Nav, Footer, usePrice, useNow, type Price } from "./Chrome";
 
 type Side = "call" | "put";
 type Dir = "buy" | "sell";
@@ -36,11 +36,13 @@ interface Line {
  * quotes the series someone has open. Settles on Hyperliquid's price.
  */
 export default function Trade() {
-  const price = usePrice();
+  const [asset, setAssetState] = useState<Asset>("HYPE");
+  const price = usePrice(3000, asset);
+  const prices = useAllPrices();
   const now = useNow();
-  const bars = useCandles();
+  const bars = useCandles(asset);
   const [exp, setExp] = useState<Book>("15m");
-  const book = useBook(exp);
+  const book = useBook(exp, asset);
   const [pick, setPick] = useState<Pick | null>(null);
   const [dir, setDir] = useState<Dir>("buy");
   const [kind, setKind] = useState<"limit" | "market">("limit");
@@ -51,6 +53,28 @@ export default function Trade() {
   const folio = usePortfolio(account);
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string; tx?: string } | null>(null);
+  const k$ = (v: number) => fmtK(asset, v);
+
+  // ?asset=BTC opens that market; switching keeps the URL shareable.
+  const setAsset = useCallback((a: Asset) => {
+    setAssetState(a);
+    setPick(null);
+    setMsg(null);
+    setLimit(null);
+    setSize(assetOf(a).size);
+    try {
+      const u = new URL(window.location.href);
+      if (a === "HYPE") u.searchParams.delete("asset");
+      else u.searchParams.set("asset", a);
+      window.history.replaceState(null, "", u.toString());
+    } catch {
+      /* not in a browser */
+    }
+  }, []);
+  useEffect(() => {
+    const a = new URLSearchParams(window.location.search).get("asset")?.toUpperCase();
+    if (isAsset(a) && a !== "HYPE") setAsset(a);
+  }, [setAsset]);
 
   const spot = price?.price ?? null;
   const sigma = price?.sigma ?? null;
@@ -72,8 +96,8 @@ export default function Trade() {
       }
       return [...by.values()].sort((a, b) => b.strike - a.strike);
     }
-    return chain(spot, exp, sigma, 9).map((r) => ({ strike: r.strike, call: null, put: null, delta: r.delta, above: r.above, modelCall: r.call, modelPut: r.put }));
-  }, [spot, sigma, secsLeft, live, book.data, exp]);
+    return chain(spot, exp, sigma, 9, 0.01, assetOf(asset).steps[exp]).map((r) => ({ strike: r.strike, call: null, put: null, delta: r.delta, above: r.above, modelCall: r.call, modelPut: r.put }));
+  }, [spot, sigma, secsLeft, live, book.data, exp, asset]);
 
   // Default to the call just above the price; re-anchor when the strike grid changes.
   useEffect(() => {
@@ -118,7 +142,7 @@ export default function Trade() {
       if (qty > long) return { label: `You hold ${long}: sell up to ${long}`, run: null };
       return { label: `${market ? "Sell" : "Offer"} ${qty} (close)`, run: () => sell(account, t, market) };
     }
-    return { label: `Write ${qty} ${pick!.side}${qty === 1 ? "" : "s"}`, run: () => write(account, t), why: `Locks $${(series.strike * qty).toFixed(2)} tUSDC until expiry; you keep the premium.` };
+    return { label: `Write ${qty} ${pick!.side}${qty === 1 ? "" : "s"}`, run: () => write(account, t), why: `Locks $${(series.strike * qty).toLocaleString("en-US", { maximumFractionDigits: 2 })} tUSDC until expiry; you keep the premium.` };
   })();
 
   const act = useCallback(
@@ -147,7 +171,7 @@ export default function Trade() {
   };
 
   const spotIdx = lines.findIndex((r) => spot !== null && r.strike < spot);
-  const label = pick ? `${pick.strike.toFixed(2)} ${pick.side} · ${exp}` : "…";
+  const label = pick ? `${asset} ${k$(pick.strike)} ${pick.side} · ${exp}` : "…";
   const expLabel = expiry ? hhmm(expiry * 1000) : now ? hhmm(now + secondsToExpiry(exp, now) * 1000) : "--:--";
 
   return (
@@ -157,10 +181,15 @@ export default function Trade() {
         {/* markets + expiries */}
         <aside className="mk">
           <div className="rb-kicker hd">markets</div>
-          <button className="m on">
-            <span>HYPE</span>
-            <small className={price && price.change24h < 0 ? "rb-down" : "rb-up"}>{spot ? spot.toFixed(2) : "…"}</small>
-          </button>
+          {ASSETS.map((a) => {
+            const p = a.sym === asset ? price : prices[a.sym];
+            return (
+              <button key={a.sym} className={`m${a.sym === asset ? " on" : ""}`} onClick={() => a.sym !== asset && setAsset(a.sym)}>
+                <span>{a.sym}</span>
+                <small className={p && p.change24h < 0 ? "rb-down" : "rb-up"}>{p ? spotFmt(p.price) : "…"}</small>
+              </button>
+            );
+          })}
           <div className="rb-kicker hd">expiries</div>
           {EXPIRIES.map((e) =>
             e.id === "1m" ? (
@@ -183,8 +212,8 @@ export default function Trade() {
         {/* header, chart, chain */}
         <section className="mid">
           <div className="hdr">
-            <b className="title">HYPE options</b>
-            <Stat k="index · hyperliquid" v={spot ? `$${spot.toFixed(2)}` : "…"} sub={price ? pct(price.change24h) : ""} subClass={price && price.change24h < 0 ? "rb-down" : "rb-up"} />
+            <b className="title">{asset} options</b>
+            <Stat k="index · hyperliquid" v={spot ? `$${spotFmt(spot)}` : "…"} sub={price ? pct(price.change24h) : ""} subClass={price && price.change24h < 0 ? "rb-down" : "rb-up"} />
             <Stat k="volatility" v={sigma ? `${Math.round(sigma * 100)}%` : "…"} />
             <Stat k="this series expires" v={`${expLabel} UTC`} sub={now ? `in ${countdown(secsLeft)}` : ""} subClass="rb-cy" />
             <div className="rb-tabs views" role="tablist">
@@ -197,7 +226,7 @@ export default function Trade() {
           </div>
 
           {view !== "chain" && (
-            <Chart bars={bars} spot={spot} strikes={lines.map((r) => r.strike)} picked={pick?.strike ?? null} left={secsLeft} now={now} tall={view === "chart"} />
+            <Chart asset={asset} bars={bars} spot={spot} strikes={lines.map((r) => r.strike)} picked={pick?.strike ?? null} left={secsLeft} now={now} tall={view === "chart"} />
           )}
 
           {view !== "chart" && (
@@ -218,7 +247,7 @@ export default function Trade() {
                 </thead>
                 <tbody>
                   {lines.map((r, i) => (
-                    <ChainLine key={r.strike} r={r} live={live} spotRow={i === spotIdx} pick={pick} dir={dir} onPick={choose} />
+                    <ChainLine key={r.strike} asset={asset} r={r} live={live} spotRow={i === spotIdx} pick={pick} dir={dir} onPick={choose} />
                   ))}
                   {spotIdx === -1 && lines.length > 0 && (
                     <tr className="spotrow">
@@ -284,7 +313,7 @@ export default function Trade() {
             </div>
             <div>
               <label className="rb-label" htmlFor="sz">
-                options (1 HYPE each)
+                options (1 {asset} each)
               </label>
               <div className="rb-field">
                 <input id="sz" inputMode="decimal" value={size} onChange={(e) => setSize(e.target.value.replace(/[^0-9.]/g, ""))} />
@@ -296,8 +325,8 @@ export default function Trade() {
                 You {long > 0 ? `hold ${long}` : `wrote ${short}`} of this {pick?.side}.
               </p>
             )}
-            <Summary pick={pick} dir={dir} pxEach={usePx} qty={qty} writing={dir === "sell" && long === 0} />
-            {pick && usePx !== null && spot && <Payoff pick={pick} dir={dir} pxEach={usePx} qty={qty} spot={spot} />}
+            <Summary asset={asset} pick={pick} dir={dir} pxEach={usePx} qty={qty} writing={dir === "sell" && long === 0} />
+            {pick && usePx !== null && spot && <Payoff asset={asset} pick={pick} dir={dir} pxEach={usePx} qty={qty} spot={spot} />}
             {account ? (
               <button className="rb-btn big" disabled={!action.run || !!busy} onClick={() => action.run && act("trade", action.run, "Done. It's on chain.")}>
                 {busy === "trade" ? "Confirm in your wallet…" : action.label}
@@ -324,6 +353,10 @@ export default function Trade() {
             now={now}
             busy={busy}
             onClose={(p) => {
+              if (p.underlying !== asset) {
+                setAssetState(p.underlying);
+                setSize(assetOf(p.underlying).size);
+              }
               setExp((kindOfExpiry(p.expiry) as Book) ?? exp);
               setPick({ strike: p.strike, side: p.isCall ? "call" : "put" });
               setDir(p.long > 0 ? "sell" : "buy");
@@ -343,7 +376,7 @@ export default function Trade() {
 /* ------------------------------------------------------------ data hooks */
 
 /** The live chain for one expiry kind, polled every 3 s. Picks the nearest expiry with a minute or more left. */
-function useBook(kind: Book) {
+function useBook(kind: Book, asset: Asset) {
   const [data, setData] = useState<ChainView | null>(null);
   const [error, setError] = useState(false);
   const want = useRef<number | null>(null);
@@ -352,7 +385,7 @@ function useBook(kind: Book) {
   const load = useCallback(async () => {
     const my = ++tick.current;
     try {
-      const r = await fetch(`/api/book/chain?kind=${kind}${want.current ? `&expiry=${want.current}` : ""}`, { cache: "no-store" });
+      const r = await fetch(`/api/book/chain?asset=${asset}&kind=${kind}${want.current ? `&expiry=${want.current}` : ""}`, { cache: "no-store" });
       if (!r.ok) throw new Error(String(r.status));
       const j = (await r.json()) as ChainView;
       if (my !== tick.current) return;
@@ -373,7 +406,7 @@ function useBook(kind: Book) {
     } catch {
       if (my === tick.current) setError(true);
     }
-  }, [kind]);
+  }, [kind, asset]);
 
   useEffect(() => {
     want.current = null;
@@ -555,12 +588,12 @@ function Positions({
               <li key={`p${p.id}`}>
                 <div>
                   <b className={net >= 0 ? "rb-up" : "rb-down"}>
-                    {net >= 0 ? `+${p.long}` : `−${p.short}`} {p.strike.toFixed(2)} {p.isCall ? "call" : "put"}
+                    {net >= 0 ? `+${p.long}` : `−${p.short}`} {p.underlying} {fmtK(p.underlying, p.strike)} {p.isCall ? "call" : "put"}
                   </b>
                   <small className="rb-faint">
                     {expired
                       ? p.settlementPrice !== null
-                        ? `settled at ${p.settlementPrice.toFixed(3)} · ${p.value !== null ? `${p.value >= 0 ? "+" : "−"}$${Math.abs(p.value).toFixed(2)}` : ""}`
+                        ? `settled at ${p.underlying === "HYPE" ? p.settlementPrice.toFixed(3) : spotFmt(p.settlementPrice)} · ${p.value !== null ? `${p.value >= 0 ? "+" : "−"}$${Math.abs(p.value).toFixed(2)}` : ""}`
                         : "expired · price posting"
                       : `${hhmm(p.expiry * 1000)} UTC · in ${countdown(Math.max(0, Math.round(p.expiry - nowS)))}`}
                   </small>
@@ -584,7 +617,7 @@ function Positions({
                   {o.isBuy ? "bid" : "offer"} {o.qty - o.filled} @ {px(o.px)}
                 </b>
                 <small className="rb-faint">
-                  {o.series.strike.toFixed(2)} {o.series.isCall ? "call" : "put"} · {hhmm(o.series.expiry * 1000)} UTC
+                  {o.series.underlying} {fmtK(o.series.underlying, o.series.strike)} {o.series.isCall ? "call" : "put"} · {hhmm(o.series.expiry * 1000)} UTC
                 </small>
               </div>
               <button className="rb-btn ghost sm" disabled={!!busy} onClick={() => act(`c${o.orderId}`, () => cancel(account, o.orderId), "Order cancelled.")}>
@@ -635,7 +668,7 @@ function History({ account }: { account: Address }) {
                 {t.pct !== null ? ` (${t.pct >= 0 ? "+" : "−"}${Math.abs(t.pct * 100).toFixed(0)}%)` : ""}
               </b>
               <small className="rb-faint">
-                {t.side === "long" ? "long" : "wrote"} {t.size} {t.series.strike.toFixed(2)} {t.series.isCall ? "call" : "put"} · {t.status === "closed" ? "closed" : t.status === "settled" ? "settled" : "settling"}
+                {t.side === "long" ? "long" : "wrote"} {t.size} {t.series.underlying} {fmtK(t.series.underlying, t.series.strike)} {t.series.isCall ? "call" : "put"} · {t.status === "closed" ? "closed" : t.status === "settled" ? "settled" : "settling"}
               </small>
             </div>
             <Link className="rb-btn ghost sm" href={`/pnl/${account}/${t.id}`} target="_blank">
@@ -648,7 +681,7 @@ function History({ account }: { account: Address }) {
   );
 }
 
-function ChainLine({ r, live, spotRow, pick, dir, onPick }: { r: Line; live: boolean; spotRow: boolean; pick: Pick | null; dir: Dir; onPick: (r: Line, s: Side, d: Dir) => void }) {
+function ChainLine({ asset, r, live, spotRow, pick, dir, onPick }: { asset: Asset; r: Line; live: boolean; spotRow: boolean; pick: Pick | null; dir: Dir; onPick: (r: Line, s: Side, d: Dir) => void }) {
   const on = (s: Side, d: Dir) => (pick?.strike === r.strike && pick.side === s && dir === d ? " on" : "");
   const cell = (s: Side, d: Dir) => {
     const q = s === "call" ? r.call : r.put;
@@ -678,7 +711,7 @@ function ChainLine({ r, live, spotRow, pick, dir, onPick }: { r: Line; live: boo
         <td className="opt rb-faint">{Math.round(r.above * 100)}%</td>
         {cell("call", "sell")}
         {cell("call", "buy")}
-        <td className="k">{r.strike.toFixed(2)}</td>
+        <td className="k">{fmtK(asset, r.strike)}</td>
         {cell("put", "sell")}
         {cell("put", "buy")}
         <td className="opt rb-faint">{Math.round((1 - r.above) * 100)}%</td>
@@ -704,7 +737,7 @@ function Stat({ k, v, sub, subClass }: { k: string; v: string; sub?: string; sub
  * the premium; a writer locks the most the option can pay (one strike's worth,
  * calls capped there too) and keeps the premium.
  */
-function Summary({ pick, dir, pxEach, qty, writing }: { pick: Pick | null; dir: Dir; pxEach: number | null; qty: number; writing: boolean }) {
+function Summary({ asset, pick, dir, pxEach, qty, writing }: { asset: Asset; pick: Pick | null; dir: Dir; pxEach: number | null; qty: number; writing: boolean }) {
   if (!pick || pxEach === null || !isFinite(pxEach)) return null;
   const prem = pxEach * qty;
   const be = pick.side === "call" ? pick.strike + pxEach : pick.strike - pxEach;
@@ -730,21 +763,21 @@ function Summary({ pick, dir, pxEach, qty, writing }: { pick: Pick | null; dir: 
           {writing && (
             <div className="rb-row">
               <span>collateral locked</span>
-              <b>${(pick.strike * qty).toFixed(2)}</b>
+              <b>${(pick.strike * qty).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b>
             </div>
           )}
         </>
       )}
       <div className="rb-row">
         <span>break-even at expiry</span>
-        <b>${be.toFixed(2)}</b>
+        <b>${asset === "HYPE" ? be.toFixed(2) : be.toLocaleString("en-US", { maximumFractionDigits: 2 })}</b>
       </div>
     </div>
   );
 }
 
 /** Profit or loss at expiry across ±3% of spot. */
-function Payoff({ pick, dir, pxEach, qty, spot }: { pick: Pick; dir: Dir; pxEach: number; qty: number; spot: number }) {
+function Payoff({ asset, pick, dir, pxEach, qty, spot }: { asset: Asset; pick: Pick; dir: Dir; pxEach: number; qty: number; spot: number }) {
   const W = 296;
   const H = 92;
   const lo = spot * 0.97;
@@ -765,7 +798,7 @@ function Payoff({ pick, dir, pxEach, qty, spot }: { pick: Pick; dir: Dir; pxEach
     <div className="payoff">
       <div className="rb-row">
         <span>profit at expiry</span>
-        <span className="rb-faint">HYPE {lo.toFixed(2)} – {hi.toFixed(2)}</span>
+        <span className="rb-faint">{asset} {spotFmt(lo)} – {spotFmt(hi)}</span>
       </div>
       <svg viewBox={`0 0 ${W} ${H}`} width="100%" height={H} preserveAspectRatio="none" aria-label="Profit or loss at expiry">
         <defs>
@@ -785,15 +818,16 @@ function Payoff({ pick, dir, pxEach, qty, spot }: { pick: Pick; dir: Dir; pxEach
   );
 }
 
-/** Real HYPE one-minute closes from Hyperliquid, refreshed every 20 s. */
-function useCandles() {
+/** Real one-minute closes of `asset` from Hyperliquid, refreshed every 20 s. */
+function useCandles(asset: Asset) {
   const [bars, setBars] = useState<{ t: number; c: number }[]>([]);
   useEffect(() => {
     let alive = true;
+    setBars([]);
     const load = () =>
-      fetch("/api/candles")
+      fetch(`/api/candles?asset=${asset}`)
         .then((r) => (r.ok ? r.json() : null))
-        .then((j) => alive && j?.candles && setBars(j.candles))
+        .then((j) => alive && j?.asset === asset && j?.candles && setBars(j.candles))
         .catch(() => {});
     load();
     const t = setInterval(load, 20_000);
@@ -801,8 +835,36 @@ function useCandles() {
       alive = false;
       clearInterval(t);
     };
-  }, []);
+  }, [asset]);
   return bars;
+}
+
+/** Every listed asset's price for the markets column, every 10 s. */
+function useAllPrices() {
+  const [ps, setPs] = useState<Partial<Record<Asset, Price>>>({});
+  useEffect(() => {
+    let alive = true;
+    const load = () =>
+      Promise.all(
+        ASSETS.map((a) =>
+          fetch(`/api/price?asset=${a.sym}`)
+            .then((r) => (r.ok ? r.json() : null))
+            .catch(() => null),
+        ),
+      ).then((rows) => {
+        if (!alive) return;
+        const next: Partial<Record<Asset, Price>> = {};
+        rows.forEach((j, i) => j?.price && (next[ASSETS[i].sym] = j));
+        setPs(next);
+      });
+    load();
+    const t = setInterval(load, 10_000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, []);
+  return ps;
 }
 
 function useWidth<T extends HTMLElement>() {
@@ -821,7 +883,7 @@ function useWidth<T extends HTMLElement>() {
  * Two hours of real price, the strike grid as dashed gold lines, and the time
  * left to this series' expiry drawn to the right of "now".
  */
-function Chart({ bars, spot, strikes, picked, left: leftSecs, now, tall }: { bars: { t: number; c: number }[]; spot: number | null; strikes: number[]; picked: number | null; left: number; now: number | null; tall: boolean }) {
+function Chart({ asset, bars, spot, strikes, picked, left: leftSecs, now, tall }: { asset: Asset; bars: { t: number; c: number }[]; spot: number | null; strikes: number[]; picked: number | null; left: number; now: number | null; tall: boolean }) {
   const [ref, W] = useWidth<HTMLDivElement>();
   const H = tall ? 520 : 300;
   const pts = spot && bars.length ? [...bars.map((b) => ({ t: b.t + 60_000, c: b.c })), { t: now ?? Date.now(), c: spot }] : [];
@@ -857,7 +919,7 @@ function Chart({ bars, spot, strikes, picked, left: leftSecs, now, tall }: { bar
             <g key={k}>
               <line x1="0" x2={W - R} y1={y(k)} y2={y(k)} stroke={k === picked ? "rgba(52,183,221,.8)" : "rgba(201,162,74,.28)"} strokeDasharray={k === picked ? "0" : "3 5"} />
               <text x={W - R + 8} y={y(k) + 4} fill={k === picked ? "#93D9EE" : "rgba(226,194,122,.85)"} fontFamily="var(--font-mono)" fontSize="11">
-                {k.toFixed(2)}
+                {fmtK(asset, k)}
               </text>
             </g>
           ))}
@@ -896,4 +958,6 @@ const hhmm = (t: number) => {
   const d = new Date(t);
   return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
 };
+/** A spot price: cents under $1,000, whole dollars with separators above. */
+const spotFmt = (v: number) => (v >= 1000 ? Math.round(v).toLocaleString("en-US") : v.toFixed(2));
 const pct = (x: number) => `${x >= 0 ? "+" : "−"}${Math.abs(x * 100).toFixed(1)}%`;

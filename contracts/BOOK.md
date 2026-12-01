@@ -1,7 +1,9 @@
 # ROPES options book (v1, testnet)
 
 Fully collateralised European options on Hyperliquid assets, traded on an
-onchain limit order book on Elysium. v1 lists HYPE only.
+onchain limit order book on Elysium. Lists HYPE, BTC and ETH (BTC and ETH
+added 1 Dec 2026 with `setUnderlying`; each has its own BackstopVault, since a
+vault holds the mark of one underlying).
 
 ```
 contracts/src/book/

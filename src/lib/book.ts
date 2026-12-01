@@ -19,12 +19,80 @@ export const BOOK = addr(process.env.NEXT_PUBLIC_BOOK, "0xCB6d85D69c2011D9A0c764
 export const ORACLE = addr(process.env.NEXT_PUBLIC_BOOK_ORACLE, "0xFdEA1f8729F4b6f365F5D141A96183881eD8405c");
 /** Read-only batcher (contracts/src/book/BookLens.sol), 30 Nov 2026. */
 export const LENS = addr(process.env.NEXT_PUBLIC_BOOK_LENS, "0x5666069b38dAA9393503Dd4473150bAC632A0444");
-/** BackstopVault deployed 30 Nov 2026. Set NEXT_PUBLIC_VAULT to override or to "off" to run without it. */
-const vaultEnv = (process.env.NEXT_PUBLIC_VAULT ?? "").trim();
-export const VAULT = (vaultEnv === "off" ? null : vaultEnv || "0xA8450c95A5FF20DF40e64d3A1458A624B050D55F") as `0x${string}` | null;
+/* ------------------------------------------------------------ underlyings */
 
+/**
+ * What the book lists. The book and the settlement oracle take any allowed
+ * underlying; each backstop vault holds the mark for one, so every asset has
+ * its own vault (BTC and ETH added 1 Dec 2026).
+ *
+ * steps: strike spacing per expiry kind, in dollars, sized to roughly one
+ * standard move over that horizon. dp: decimals for strikes and prices.
+ * size: the ticket's default size (BTC's minimum, 0.1, is a $6k option).
+ */
+export type Asset = "HYPE" | "BTC" | "ETH";
+export interface AssetSpec {
+  sym: Asset;
+  name: string;
+  b32: `0x${string}`;
+  vault: `0x${string}` | null;
+  steps: Record<Kind, number>;
+  dp: number;
+  size: string;
+}
+
+const vaultAddr = (env: string | undefined, fallback: string) => {
+  const v = (env ?? "").trim();
+  return (v === "off" ? null : v || fallback) as `0x${string}` | null;
+};
+
+export const ASSETS: AssetSpec[] = [
+  {
+    sym: "HYPE",
+    name: "Hyperliquid",
+    b32: stringToHex("HYPE", { size: 32 }),
+    vault: vaultAddr(process.env.NEXT_PUBLIC_VAULT, "0xA8450c95A5FF20DF40e64d3A1458A624B050D55F"),
+    steps: { "5m": 0.1, "15m": 0.25, "1h": 0.5, "1d": 2 },
+    dp: 2,
+    size: "1",
+  },
+  {
+    sym: "BTC",
+    name: "Bitcoin",
+    b32: stringToHex("BTC", { size: 32 }),
+    vault: vaultAddr(process.env.NEXT_PUBLIC_VAULT_BTC, "0x8E3Ff91a22a16Ddb03D7ffA58ec02D675f03C89f"),
+    steps: { "5m": 50, "15m": 100, "1h": 250, "1d": 1000 },
+    dp: 0,
+    size: "0.1",
+  },
+  {
+    sym: "ETH",
+    name: "Ether",
+    b32: stringToHex("ETH", { size: 32 }),
+    vault: vaultAddr(process.env.NEXT_PUBLIC_VAULT_ETH, "0xaD44Ebe6d67e90ff8f6af9409049eff9B4730Ac6"),
+    steps: { "5m": 2, "15m": 5, "1h": 10, "1d": 50 },
+    dp: 0,
+    size: "1",
+  },
+];
+export const ASSET_SYMS = ASSETS.map((a) => a.sym);
+export const isAsset = (v: unknown): v is Asset => typeof v === "string" && (ASSET_SYMS as string[]).includes(v);
+export const assetOf = (sym: Asset) => ASSETS.find((a) => a.sym === sym)!;
+/** "HYPE", "BTC", … from the book's bytes32; null for anything not listed here. */
+export function assetFromB32(b32: string): Asset | null {
+  const a = ASSETS.find((x) => x.b32.toLowerCase() === b32.toLowerCase());
+  return a ? a.sym : null;
+}
+/** A strike or price in the asset's own precision: 66.25, 60,500, 1,705. */
+export function fmtK(sym: Asset, v: number): string {
+  const dp = assetOf(sym).dp;
+  return dp ? v.toFixed(dp) : Math.round(v).toLocaleString("en-US");
+}
+
+/** The HYPE vault (the original one). Kept for older callers. */
+export const VAULT = assetOf("HYPE").vault;
 export const UNDERLYING = "HYPE";
-export const UNDERLYING_B32 = stringToHex(UNDERLYING, { size: 32 });
+export const UNDERLYING_B32 = assetOf("HYPE").b32;
 
 export const QTY_ONE = 100;
 export const TICK = 1_000n; // $0.001 in tUSDC units
@@ -113,11 +181,11 @@ export type Kind = "5m" | "15m" | "1h" | "1d";
  * than this, the one after it is listed too, so there is always a series with
  * time left to trade. `strikes`: how many strikes either side of the money.
  */
-export const KINDS: { id: Kind; label: string; periodSec: number; lead: number; step: number; strikes: number }[] = [
-  { id: "5m", label: "5 min", periodSec: 300, lead: 150, step: 0.1, strikes: 1 },
-  { id: "15m", label: "15 min", periodSec: 900, lead: 360, step: 0.25, strikes: 2 },
-  { id: "1h", label: "1 hour", periodSec: 3600, lead: 900, step: 0.5, strikes: 2 },
-  { id: "1d", label: "1 day", periodSec: 86_400, lead: 3 * 3600, step: 2, strikes: 2 },
+export const KINDS: { id: Kind; label: string; periodSec: number; lead: number; strikes: number }[] = [
+  { id: "5m", label: "5 min", periodSec: 300, lead: 150, strikes: 1 },
+  { id: "15m", label: "15 min", periodSec: 900, lead: 360, strikes: 2 },
+  { id: "1h", label: "1 hour", periodSec: 3600, lead: 900, strikes: 2 },
+  { id: "1d", label: "1 day", periodSec: 86_400, lead: 3 * 3600, strikes: 2 },
 ];
 export const kindOf = (id: Kind) => KINDS.find((k) => k.id === id)!;
 
@@ -141,9 +209,10 @@ export function targetExpiries(kind: Kind, nowSec: number): number[] {
   return next - nowSec < k.lead ? [next, next + k.periodSec] : [next];
 }
 
-/** Strike grid around `spot` for `kind`, in dollars, lowest first. */
-export function strikeGrid(kind: Kind, spot: number): number[] {
-  const { step, strikes } = kindOf(kind);
+/** Strike grid around `spot` for `kind` of `asset`, in dollars, lowest first. */
+export function strikeGrid(kind: Kind, spot: number, asset: Asset = "HYPE"): number[] {
+  const { strikes } = kindOf(kind);
+  const step = assetOf(asset).steps[kind];
   const mid = Math.round(spot / step) * step;
   const out: number[] = [];
   for (let i = -strikes; i <= strikes; i++) out.push(+(mid + i * step).toFixed(4));
@@ -171,6 +240,7 @@ export const collateralFor = (strikeE8v: bigint, qty: bigint) => (strikeE8v / ST
 
 export interface SeriesInfo {
   id: number;
+  underlying: Asset;
   expiry: number;
   strike: number; // dollars
   strikeE8: string;

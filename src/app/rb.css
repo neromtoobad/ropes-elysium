@@ -363,6 +363,7 @@ body:has(.rb)::after { display: none; }
 .rb-vault .top { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 32px; align-items: start; }
 .rb-vault h1 { font: 500 clamp(32px, 4.4vw, 54px)/1.05 var(--font-sans); letter-spacing: -0.03em; margin: 12px 0 14px; }
 .rb-vault .lede > p { font-size: 16px; line-height: 1.6; max-width: 620px; margin: 0; }
+.rb-vault .lede .assets { margin-top: 22px; }
 .rb-vault .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; margin-top: 28px; border: 1px solid var(--rb-line); border-radius: 14px; overflow: hidden; }
 .rb-vault .st { display: grid; gap: 4px; padding: 14px 16px; border-left: 1px solid var(--rb-line); min-width: 0; }
 .rb-vault .st:first-child { border-left: 0; }
