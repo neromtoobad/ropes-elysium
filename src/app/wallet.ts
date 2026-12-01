@@ -20,7 +20,7 @@ import {
   type Address,
 } from "viem";
 
-import { elysium as CHAIN } from "@/lib/elysium";
+import { elysium as CHAIN, CHAIN_ID, RPC_URL } from "@/lib/elysium";
 
 type Eip1193 = { request: (args: { method: string; params?: unknown[] }) => Promise<unknown> };
 
@@ -229,8 +229,9 @@ export function useAccount(): [Address | null, (a: Address | null) => void] {
   return [addr, setAddr];
 }
 
-/** Elysium testnet as the wallet RPCs want it: chainId hex, 99801. */
-const CHAIN_HEX = "0x185d9";
+/** The build's Elysium network as the wallet RPCs want it: chainId hex (testnet 99801, mainnet 99901). */
+const CHAIN_HEX = `0x${CHAIN_ID.toString(16)}`;
+const NET_NAME = CHAIN.name;
 const ADD_CHAIN_PARAMS = {
   chainId: CHAIN_HEX,
   chainName: CHAIN.name,
@@ -246,7 +247,7 @@ function errCode(e: unknown): number | undefined {
 }
 
 /**
- * Put the wallet on Elysium testnet.
+ * Put the wallet on the build's Elysium network.
  *
  * The switch/add dance is EIP-3326 + EIP-3085 and the codes matter. The old
  * version called `wallet_addEthereumChain` on ANY switch failure, so declining
@@ -264,18 +265,18 @@ async function ensureChain(provider: Eip1193) {
     return;
   } catch (e) {
     const code = errCode(e);
-    if (code === 4001) throw new Error("you declined the switch to Elysium testnet — the game needs that network");
+    if (code === 4001) throw new Error(`you declined the switch to ${NET_NAME}. ROPES needs that network`);
     // Unknown chain: add it. Adding also switches on every wallet we have seen.
     try {
       await provider.request({ method: "wallet_addEthereumChain", params: [ADD_CHAIN_PARAMS] });
     } catch (addErr) {
-      if (errCode(addErr) === 4001) throw new Error("you declined adding Elysium testnet — the game needs that network");
-      throw new Error("could not add Elysium testnet to this wallet. add it manually: chain 99801, rpc testnet-rpc.elysium.kinetiq.xyz");
+      if (errCode(addErr) === 4001) throw new Error(`you declined adding ${NET_NAME}. ROPES needs that network`);
+      throw new Error(`could not add ${NET_NAME} to this wallet. add it manually: chain ${CHAIN_ID}, rpc ${RPC_URL.replace(/^https?:\/\//, "")}`);
     }
   }
 }
 
-/** Connect and land on Elysium testnet, adding the chain if the wallet lacks it. */
+/** Connect and land on the build's Elysium network, adding the chain if the wallet lacks it. */
 export async function connect(): Promise<Address> {
   const w = activeWallet();
   if (!w) throw new Error("no wallet in this browser");

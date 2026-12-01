@@ -352,7 +352,7 @@ function ConnectButton({ onConnected }: { onConnected: (a: Address) => void }) {
   const [err, setErr] = useState<string | null>(null);
   if (!has)
     return (
-      <Link className="rb-btn big" href="/wallet">
+      <Link className="rb-btn big" href={IS_MAINNET ? "/docs/quickstart" : "/wallet"}>
         Get a wallet
       </Link>
     );

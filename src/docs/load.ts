@@ -1,7 +1,8 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { Marked } from "marked";
 import { PAGES } from "./nav";
+import { IS_MAINNET } from "../lib/elysium";
 
 export interface Doc {
   slug: string;
@@ -21,7 +22,10 @@ const slugify = (s: string) =>
 
 export function loadDoc(slug: string): Doc | null {
   if (!PAGES.some((p) => p.slug === slug)) return null;
-  const raw = readFileSync(path.join(process.cwd(), "src/docs", `${slug}.md`), "utf8");
+  // On the mainnet beta build, <slug>.mainnet.md (when there is one) replaces the testnet page.
+  const dir = path.join(process.cwd(), "src/docs");
+  const main = path.join(dir, `${slug}.mainnet.md`);
+  const raw = readFileSync(IS_MAINNET && existsSync(main) ? main : path.join(dir, `${slug}.md`), "utf8");
   const lines = raw.split("\n");
   const title = lines[0].replace(/^#\s*/, "").trim();
   const description = (lines[1] ?? "").replace(/^>\s*/, "").trim();

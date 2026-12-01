@@ -74,6 +74,32 @@ const captureDone = new Set<string>();
 let srcCache: { since: number; on: boolean; window: number; at: number } | null = null;
 let lastTopupAt = 0;
 let lastRun = 0;
+
+/**
+ * Mainnet gas guard. Settlement and capture always run (traders' money waits
+ * on them); everything else (listing series, vault quotes) stops for the rest
+ * of the UTC day once the keeper has spent GAS_CAP_HYPE_PER_DAY.
+ * At ~0.5 gwei a settlement post costs ~$0.003 and a listing ~$0.01.
+ */
+const GAS_CAP_WEI = IS_MAINNET ? parseEther(process.env.GAS_CAP_HYPE_PER_DAY ?? "0.005") : null;
+const LOW_BALANCE_WEI = parseEther(process.env.KEEPER_LOW_HYPE ?? "0.01");
+const spent = { day: "", wei: 0n, alerted: false };
+let lastBalanceCheck = 0;
+const today = () => new Date().toISOString().slice(0, 10);
+function addSpend(wei: bigint) {
+  if (spent.day !== today()) Object.assign(spent, { day: today(), wei: 0n, alerted: false });
+  spent.wei += wei;
+}
+function overGasCap(): boolean {
+  if (!GAS_CAP_WEI) return false;
+  if (spent.day !== today()) return false;
+  if (spent.wei < GAS_CAP_WEI) return false;
+  if (!spent.alerted) {
+    spent.alerted = true;
+    log(`ALERT daily gas cap reached (${formatEther(spent.wei)} HYPE): only settlement runs until 00:00 UTC`);
+  }
+  return true;
+}
 let enabled: boolean | null = null;
 
 /** Per-vault state. */
@@ -122,6 +148,7 @@ async function send(fn: () => Promise<`0x${string}`>, what: string): Promise<boo
   try {
     const hash = await fn();
     const r = await publicClient.waitForTransactionReceipt({ hash, timeout: Math.max(2, 57 - sec) * 1000 });
+    addSpend(r.gasUsed * r.effectiveGasPrice);
     if (r.status !== "success") {
       log(`${what}: reverted ${hash}`);
       return false;
@@ -303,6 +330,10 @@ async function vault(asset: Asset, mark: Mark, hotAll: number[], live: boolean, 
     if (await send(() => wallet().writeContract({ address: V, abi: vaultAbi, functionName: "harvest", args: [BigInt(id)] }), `harvest ${asset} ${id}`)) harvested.add(id);
   }
 
+  // An empty vault has nothing to quote with: skip quotes and σ (a requote costs ~0.9M gas).
+  const shares = await publicClient.readContract({ address: V, abi: vaultAbi, functionName: "totalShares" });
+  if (shares === 0n) return;
+
   // hot: this asset's series a trader opened in the last 90 s
   const hot = hotAll.filter((id) => {
     const m = series.get(id);
@@ -462,6 +493,12 @@ export async function bookTick(climbBusy = false) {
     const unseeded = ASSETS.find((a) => a.vault && !memOf(a.sym).seeded);
     if (unseeded) await seedVault(unseeded.sym);
     await settle(budget);
+    if (IS_MAINNET && Date.now() - lastBalanceCheck > 3600_000) {
+      lastBalanceCheck = Date.now();
+      const bal = await publicClient.getBalance({ address: HOUSE });
+      if (bal < LOW_BALANCE_WEI) log(`ALERT keeper gas low: ${formatEther(bal)} HYPE left in ${HOUSE}`);
+    }
+    if (overGasCap()) return;
 
     const viewing = new Set(await freshBeats(VIEWER_ID, VIEWER_FRESH_MS));
     const hot = (await freshBeats(HOT_PREFIX, HOT_FRESH_MS)).map((id) => Number(id.slice(HOT_PREFIX.length)));

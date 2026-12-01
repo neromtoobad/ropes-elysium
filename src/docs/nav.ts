@@ -11,7 +11,9 @@ export interface DocSection {
   pages: DocPage[];
 }
 
-export const NAV: DocSection[] = [
+import { IS_MAINNET } from "../lib/elysium";
+
+const ALL_NAV: DocSection[] = [
   {
     title: "Start here",
     pages: [
@@ -76,5 +78,8 @@ export const NAV: DocSection[] = [
     ],
   },
 ];
+
+/** The mainnet beta retired Climb, so its section is left out there. */
+export const NAV: DocSection[] = IS_MAINNET ? ALL_NAV.filter((s) => s.title !== "Climb") : ALL_NAV;
 
 export const PAGES = NAV.flatMap((s) => s.pages);

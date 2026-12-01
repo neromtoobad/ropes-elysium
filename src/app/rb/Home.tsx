@@ -3,9 +3,11 @@
 import Link from "next/link";
 import { IS_MAINNET } from "@/lib/elysium";
 import { useState } from "react";
-import { EXPIRIES, quote, countdown, secondsToExpiry, expiresAt, px, type Expiry } from "@/lib/options";
+import { EXPIRIES as ALL_EXPIRIES, BOOK_EXPIRIES, quote, countdown, secondsToExpiry, expiresAt, px, type Expiry } from "@/lib/options";
 import { Nav, Footer, usePrice, useNow } from "./Chrome";
 import { Ladder } from "./Ladder";
+
+const EXPIRIES = IS_MAINNET ? BOOK_EXPIRIES : ALL_EXPIRIES;
 
 /** Direction B, "Ladder": the product is the hero. */
 export default function Home({ rounds }: { rounds: number | null }) {
@@ -26,7 +28,7 @@ export default function Home({ rounds }: { rounds: number | null }) {
         <header className="hero">
           <span className="rb-pill">
             <i />
-            {IS_MAINNET ? "The options book · mainnet beta, capped" : "The options book is live · testnet"}
+            {IS_MAINNET ? "Mainnet beta · real USDC, capped" : "The options book is live · testnet"}
           </span>
           <h1>
             Every minute
@@ -99,25 +101,47 @@ export default function Home({ rounds }: { rounds: number | null }) {
         </div>
         <Uses spot={price?.price ?? null} sigma={price?.sigma ?? null} />
 
-        <section className="proof rb-panel">
-          <div>
-            <div className="rb-kicker">since october 18</div>
-            <h3>Already running on Elysium.</h3>
-          </div>
-          <div>
-            <strong className="rb-num">{rounds ? rounds.toLocaleString("en-US") : "13,000+"}</strong>
-            <span>one-minute options settled onchain</span>
-          </div>
-          <div>
-            <strong>Every</strong>
-            <span>strike and close checked against Hyperliquid</span>
-          </div>
-          <div>
-            <Link href="/transparency" className="rb-btn ghost">
-              See the proof
-            </Link>
-          </div>
-        </section>
+        {IS_MAINNET ? (
+          <section className="proof rb-panel">
+            <div>
+              <div className="rb-kicker">mainnet beta</div>
+              <h3>Small on purpose.</h3>
+            </div>
+            <div>
+              <strong className="rb-num">$500</strong>
+              <span>most one wallet can put in. The whole book is capped at $10,000.</span>
+            </div>
+            <div>
+              <strong>Every</strong>
+              <span>settlement price checked against Hyperliquid, in public</span>
+            </div>
+            <div>
+              <Link href="/proof" className="rb-btn ghost">
+                See the proof
+              </Link>
+            </div>
+          </section>
+        ) : (
+          <section className="proof rb-panel">
+            <div>
+              <div className="rb-kicker">since october 18</div>
+              <h3>Already running on Elysium.</h3>
+            </div>
+            <div>
+              <strong className="rb-num">{rounds ? rounds.toLocaleString("en-US") : "13,000+"}</strong>
+              <span>one-minute options settled onchain</span>
+            </div>
+            <div>
+              <strong>Every</strong>
+              <span>strike and close checked against Hyperliquid</span>
+            </div>
+            <div>
+              <Link href="/transparency" className="rb-btn ghost">
+                See the proof
+              </Link>
+            </div>
+          </section>
+        )}
 
         <div style={{ height: 110 }} />
         <Footer />

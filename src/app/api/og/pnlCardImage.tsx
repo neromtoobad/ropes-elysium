@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { ImageResponse } from "next/og";
 import type { Trade } from "@/lib/bookRead";
 import { fmtK } from "@/lib/book";
+import { IS_MAINNET } from "@/lib/elysium";
 
 /**
  * The PnL card: what X shows for /pnl/<wallet>/<series>. One trade on the
@@ -77,7 +78,7 @@ export function pnlCardImage(t: Trade | null, wallet: string) {
             <img src={KNOT} width={64} height={34} alt="" />
             <span style={{ fontSize: 34, fontWeight: 700, letterSpacing: 1 }}>ROPES</span>
           </div>
-          <span style={{ fontFamily: "Mono", fontSize: 18, color: C.faint, letterSpacing: 2 }}>{u} OPTIONS · ELYSIUM TESTNET</span>
+          <span style={{ fontFamily: "Mono", fontSize: 18, color: C.faint, letterSpacing: 2 }}>{u} OPTIONS · ELYSIUM {IS_MAINNET ? "MAINNET BETA" : "TESTNET"}</span>
         </div>
 
         {/* body */}

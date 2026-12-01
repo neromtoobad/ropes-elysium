@@ -47,7 +47,7 @@ export function useNow() {
 
 /**
  * The sections that sit in the bar on a wide screen. The mainnet beta is the
- * book alone: Climb and its wallet stay on testnet (middleware redirects them).
+ * book alone: Climb is retired there (middleware sends its pages home).
  */
 const PRIMARY: { href: string; label: string; match?: string }[] = IS_MAINNET
   ? [
@@ -69,7 +69,7 @@ const PRIMARY: { href: string; label: string; match?: string }[] = IS_MAINNET
 
 /** Every section, for the one menu panel on smaller screens. */
 const ALL = IS_MAINNET
-  ? [{ href: "/", label: "Home" }, ...PRIMARY, { href: "/feedback", label: "Feedback" }, { href: "https://playropes.xyz", label: "Testnet" }]
+  ? [{ href: "/", label: "Home" }, ...PRIMARY, { href: "/feedback", label: "Feedback" }]
   : [
       { href: "/", label: "Home" },
       ...PRIMARY,
@@ -116,8 +116,8 @@ export function SiteBar({ tight, inset, price: given, extra }: { tight?: boolean
         ROPES
       </Link>
       {IS_MAINNET ? (
-        <Link href="/risk" className="rb-pill sm rbar-net beta" title="Real USDC, capped. Read the risks.">
-          beta
+        <Link href="/risk" className="rb-pill sm rbar-net beta" title="Real USDC, capped, not yet audited. Read the risks.">
+          mainnet beta
         </Link>
       ) : (
         <span className="rb-pill sm rbar-net">testnet</span>

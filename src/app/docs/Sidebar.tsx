@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { NAV } from "@/docs/nav";
+import { IS_MAINNET } from "@/lib/elysium";
 
 export function Sidebar() {
   const path = usePathname();
@@ -30,10 +31,21 @@ export function Sidebar() {
         ))}
         <div className="docs-side-group">
           <p>Live</p>
-          <Link href="/transparency" className={path === "/transparency" ? "active" : ""}>Transparency ↗</Link>
-          <Link href="/mainnet" className={path === "/mainnet" ? "active" : ""}>Mainnet countdown ↗</Link>
-          <Link href="/token" className={path === "/token" ? "active" : ""}>$ROPES ↗</Link>
-          <Link href="/play">Play ↗</Link>
+          {IS_MAINNET ? (
+            <>
+              <Link href="/trade">Trade ↗</Link>
+              <Link href="/proof">Proof ↗</Link>
+              <Link href="/risk">Risks ↗</Link>
+              <Link href="/token" className={path === "/token" ? "active" : ""}>$ROPES ↗</Link>
+            </>
+          ) : (
+            <>
+              <Link href="/transparency" className={path === "/transparency" ? "active" : ""}>Transparency ↗</Link>
+              <Link href="/mainnet" className={path === "/mainnet" ? "active" : ""}>Mainnet countdown ↗</Link>
+              <Link href="/token" className={path === "/token" ? "active" : ""}>$ROPES ↗</Link>
+              <Link href="/play">Play ↗</Link>
+            </>
+          )}
         </div>
       </nav>
     </>

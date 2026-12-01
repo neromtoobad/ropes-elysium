@@ -379,8 +379,9 @@ of sending a transaction the contract would refuse; the owner then posted it.
 
 ### Running the beta (site and keeper)
 
-One repo, two deployments. The mainnet one is the book alone; Climb stays on
-testnet. Its env:
+playropes.xyz itself switches to the mainnet build: the book alone, Climb
+retired (its pages redirect home). Steps, roles and costs:
+[MAINNET-LAUNCH.md](MAINNET-LAUNCH.md). Its env:
 
 | var | value |
 |---|---|
@@ -389,16 +390,21 @@ testnet. Its env:
 | `NEXT_PUBLIC_BOOK_ORACLE` | PrecompileOracle (what the book settles from) |
 | `NEXT_PUBLIC_BOOK_KEEPER_ORACLE` | KeeperOracle (where the keeper posts) |
 | `NEXT_PUBLIC_BOOK_TIMELOCK` | Timelock |
-| `NEXT_PUBLIC_BOOK_LENS` | BookLens (deploy one; read-only) |
+| `NEXT_PUBLIC_BOOK_LENS` | BookLens (DeployBookV2 deploys one; read-only) |
 | `NEXT_PUBLIC_VAULT`, `NEXT_PUBLIC_VAULT_ETH`, `NEXT_PUBLIC_VAULT_BTC=off` | vaults |
 | `NEXT_PUBLIC_BOOK_DEPLOY_BLOCK`, `NEXT_PUBLIC_BOOK_SINCE` | for /proof's log scan |
-| `NEXT_PUBLIC_HOUSE_WALLETS` | `0xkeeper:keeper,0xsafe:owner` (counted apart on /proof) |
-| `DATABASE_URL` | its own database: heartbeats decide which series to list |
+| `NEXT_PUBLIC_HOUSE_WALLETS` | `0xkeeper:keeper,0xadmin:owner` (counted apart on /proof) |
+| `DATABASE_URL` | heartbeats decide which series to list (the existing one is fine once testnet is off) |
+| `CLIMB` | `0` |
+| `GAS_CAP_HYPE_PER_DAY` | keeper spend cap for everything but settlement, default `0.005` |
+| `KEEPER_LOW_HYPE` | log an ALERT below this keeper balance, default `0.01` |
 | `PRIVATE_KEY` (keeper only) | the operator key, holding only HYPE for gas |
 
 The keeper on mainnet never mints and never seeds a vault; it lists series,
 posts prices (within the move limit), captures from HyperCore once a source is
-live, and quotes the vaults. Climb's routes redirect to playropes.xyz.
+live, and quotes the vaults (never from an empty one). Climb's routes redirect
+home. DeployBookV2 takes `ADMIN=0x…` (one wallet) in place of `SAFE` for a solo
+beta: owner actions still wait the timelock delay.
 
 ## Deploy
 

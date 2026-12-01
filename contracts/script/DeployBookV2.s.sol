@@ -6,6 +6,7 @@ import {KeeperOracle} from "../src/book/KeeperOracle.sol";
 import {OptionsBook} from "../src/book/OptionsBook.sol";
 import {BackstopVault} from "../src/book/BackstopVault.sol";
 import {Timelock} from "../src/book/Timelock.sol";
+import {BookLens} from "../src/book/BookLens.sol";
 import {PrecompileOracle} from "../src/book/oracle/PrecompileOracle.sol";
 import {IPriceSource} from "../src/book/oracle/IPriceSource.sol";
 import {ISettlementOracle} from "../src/book/ISettlementOracle.sol";
@@ -13,7 +14,7 @@ import {ISettlementOracle} from "../src/book/ISettlementOracle.sol";
 /**
  * Book v2: the capped beta (mainnet) or its rehearsal (testnet / a mainnet fork).
  *
- *   COLLATERAL=0x… OPERATOR=0x… FEE_RECIPIENT=0x… [SAFE=0x…] [GUARDIANS=0x…,0x…] \
+ *   COLLATERAL=0x… OPERATOR=0x… FEE_RECIPIENT=0x… [SAFE=0x… | ADMIN=0x…] [GUARDIANS=0x…,0x…] \
  *   forge script contracts/script/DeployBookV2.s.sol --rpc-url <rpc> --broadcast --account <keystore>
  *
  * Deploys, in one go:
@@ -22,15 +23,17 @@ import {ISettlementOracle} from "../src/book/ISettlementOracle.sol";
  *                     read precompile is live, then switches (2-day delay)
  *   OptionsBook       settles from the PrecompileOracle; caps set; guardian set
  *   BackstopVault     one per underlying, capped, exempt from the wallet cap
- *   Timelock          (only with SAFE) owns the book and vaults, admin = SAFE
+ *   Timelock          (with SAFE or ADMIN) owns the book and vaults
+ *   BookLens          read-only views for the site (no owner, no state)
  *
- * With SAFE set, ownership ends up: book + vaults → Timelock(SAFE, TIMELOCK_DELAY);
- * both oracles → SAFE (dispute resolution must not wait days; the precompile
- * oracle has its own 2-day source delay). Without SAFE (testnet), the deployer
- * keeps every role.
+ * With SAFE (a multi-sig) or ADMIN (one wallet, for a solo beta) set, ownership
+ * ends up: book + vaults → Timelock(admin, TIMELOCK_DELAY); both oracles →
+ * admin (dispute resolution must not wait days; the precompile oracle has its
+ * own 2-day source delay). Without either (testnet), the deployer keeps every
+ * role. ADMIN may be the deployer itself: owner actions still wait the delay.
  *
  * Env (defaults are the beta):
- *   UNDERLYINGS            "HYPE,ETH"   (BTC's smallest option, 0.1 BTC, locks ~$6,000: above the beta caps)
+ *   UNDERLYINGS            "HYPE,ETH"   (BTC's smallest option, 0.1 BTC, locks thousands: above the beta caps)
  *   CAP_TOTAL              10000e6      escrow + collateral in the whole book
  *   CAP_SERIES             2000e6       collateral in one series
  *   CAP_WALLET             500e6        one wallet's net deposit
@@ -50,6 +53,7 @@ contract DeployBookV2 is Script {
         OptionsBook book;
         BackstopVault[] vaults;
         Timelock timelock;
+        BookLens lens;
     }
 
     function run() external returns (Out memory o) {
@@ -57,12 +61,15 @@ contract DeployBookV2 is Script {
         address operator = vm.envAddress("OPERATOR");
         address feeRecipient = vm.envAddress("FEE_RECIPIENT");
         address safe = vm.envOr("SAFE", address(0));
+        address solo = vm.envOr("ADMIN", address(0));
         address[] memory guardians = vm.envOr("GUARDIANS", ",", new address[](0));
         string[] memory syms = vm.envOr("UNDERLYINGS", ",", _defaultSyms());
 
         require(collateral.code.length > 0, "COLLATERAL has no code");
         require(operator != address(0) && feeRecipient != address(0), "OPERATOR / FEE_RECIPIENT unset");
         require(safe == address(0) || safe.code.length > 0, "SAFE has no code: deploy the Safe first");
+        require(safe == address(0) || solo == address(0), "set SAFE or ADMIN, not both");
+        address admin = safe != address(0) ? safe : solo;
 
         vm.startBroadcast();
         o.keeper = new KeeperOracle(operator);
@@ -92,15 +99,16 @@ contract DeployBookV2 is Script {
             o.book.setCapExempt(address(o.vaults[i]), true);
         }
 
-        if (safe != address(0)) {
-            o.timelock = new Timelock(safe, vm.envOr("TIMELOCK_DELAY", uint256(48 hours)));
+        if (admin != address(0)) {
+            o.timelock = new Timelock(admin, vm.envOr("TIMELOCK_DELAY", uint256(48 hours)));
             o.book.setOwner(address(o.timelock));
             for (uint256 i; i < o.vaults.length; ++i) {
                 o.vaults[i].setOwner(address(o.timelock));
             }
-            o.keeper.setOwner(safe);
-            o.oracle.setOwner(safe);
+            o.keeper.setOwner(admin);
+            o.oracle.setOwner(admin);
         }
+        o.lens = new BookLens();
         vm.stopBroadcast();
 
         console.log("KeeperOracle:     ", address(o.keeper));
@@ -110,6 +118,7 @@ contract DeployBookV2 is Script {
             console.log(string.concat("BackstopVault ", syms[i], ": "), address(o.vaults[i]));
         }
         console.log("Timelock:         ", address(o.timelock));
+        console.log("BookLens:         ", address(o.lens));
     }
 
     function _defaultSyms() internal pure returns (string[] memory s) {

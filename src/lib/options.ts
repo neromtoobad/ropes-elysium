@@ -16,6 +16,9 @@ export const EXPIRIES: { id: Expiry; label: string; minutes: number; every: stri
   { id: "1d", label: "1 day", minutes: 1440, every: "new daily at 08:00 UTC", step: 2 },
 ];
 
+/** The mainnet beta has no Climb: its pages show the book's expiries only. */
+export const BOOK_EXPIRIES = EXPIRIES.filter((e) => e.id !== "1m");
+
 export const expiryOf = (id: Expiry) => EXPIRIES.find((e) => e.id === id)!;
 
 const MIN_PER_YEAR = 525_600;

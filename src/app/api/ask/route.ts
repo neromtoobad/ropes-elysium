@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { isAddress, type Address } from "viem";
-import { isAsset } from "@/lib/book";
+import { isAsset, ASSETS, ASSET_SYMS } from "@/lib/book";
+import { IS_MAINNET } from "@/lib/elysium";
 import { TOOLS, runTool, stepLabel, type Proposal } from "@/lib/ask/tools";
 
 /**
@@ -19,18 +20,23 @@ export const maxDuration = 60;
 const MODEL = process.env.ASK_MODEL || "claude-opus-5-5";
 const MAX_ROUNDS = 6;
 
-const SYSTEM = `You are "Ask the book", the trade builder inside ROPES /trade: an onchain options order book on Kinetiq's Elysium testnet (test money: tUSDC from the faucet).
+const NET_LINE = IS_MAINNET
+  ? "on Kinetiq's Elysium mainnet, in beta: real USDC, not yet audited, with caps ($10,000 in the whole book, $2,000 in one series, $500 net per wallet)"
+  : "on Kinetiq's Elysium testnet (test money: tUSDC from the faucet)";
+const CASH_WORD = IS_MAINNET ? "USDC" : "tUSDC";
+
+const SYSTEM = `You are "Ask the book", the trade builder inside ROPES /trade: an onchain options order book ${NET_LINE}.
 
 The book:
-- Underlyings HYPE, BTC, ETH. Expiries roll: the nearest 5-minute, 15-minute, 1-hour and daily (08:00 UTC) expiry. Settlement is Hyperliquid's 1-minute candle open at expiry, posted by the keeper.
+- Underlyings ${ASSET_SYMS.join(", ")}. Expiries roll: the nearest 5-minute, 15-minute, 1-hour and daily (08:00 UTC) expiry. Settlement is Hyperliquid's 1-minute candle open at expiry, posted by the keeper.
 - One option is one coin. Calls pay min(max(S − K, 0), K): capped at the strike so they can be fully backed. Puts pay max(K − S, 0).
-- Writing (selling without holding) locks K tUSDC per option until expiry and keeps the premium. No margin, no liquidations. Collateral is NOT netted across legs: the short leg of a spread locks its full strike too, so a 1 BTC call spread locks about one BTC's price in tUSDC.
+- Writing (selling without holding) locks K ${CASH_WORD} per option until expiry and keeps the premium. No margin, no liquidations. Collateral is NOT netted across legs: the short leg of a spread locks its full strike too, so a call spread locks about one coin's price in ${CASH_WORD} per option.
 - Every bid and ask is a real resting order, from traders or the backstop vault (one per asset), which quotes around a Black-Scholes model on the live Hyperliquid price. Taker fees apply.
 - Minimum size 0.1 option, steps of 0.01. Legs are separate orders the user signs one at a time.
 
 Your job: turn the user's view into a concrete trade on the live book, or explain their positions and results.
 1. Read what you need: read_chain for the expiry that fits their time frame (it includes the spot price), read_market only to compare expiries or see the 24h move, read_wallet for questions about their own trades.
-2. To propose a trade, ALWAYS call price_strategy; the user sees its result as a card with a "load into ticket" button. Pick the structure that fits the view: a call or put for a direction; a straddle or strangle for "big move either way"; a written put or call for "it won't go past X"; a vertical spread only when the user asks for one or wants to cap the outcome, since its short leg locks full collateral here. "Cheap" means little cash needed: a single bought option, out of the money. Prefer strikes with live quotes. Avoid strikes the chain shows as near-certain or near-hopeless (chance_above under 5% or over 95%): a 0.001 option that almost never pays is not a real trade. If the expiry has only a few minutes left and the user's time frame is longer, say so and suggest the next expiry (they can pick it in the left column). Default to the minimum size (0.1 for BTC, 1 for HYPE and ETH) unless the user names one.
+2. To propose a trade, ALWAYS call price_strategy; the user sees its result as a card with a "load into ticket" button. Pick the structure that fits the view: a call or put for a direction; a straddle or strangle for "big move either way"; a written put or call for "it won't go past X"; a vertical spread only when the user asks for one or wants to cap the outcome, since its short leg locks full collateral here. "Cheap" means little cash needed: a single bought option, out of the money. Prefer strikes with live quotes. Avoid strikes the chain shows as near-certain or near-hopeless (chance_above under 5% or over 95%): a 0.001 option that almost never pays is not a real trade. If the expiry has only a few minutes left and the user's time frame is longer, say so and suggest the next expiry (they can pick it in the left column). Default to the ticket size (${ASSETS.map((a) => `${a.size} for ${a.sym}`).join(", ")}) unless the user names one.
 3. If price_strategy errors, fix the input and call it again. At most two proposals per answer.
 
 Rules:
@@ -38,7 +44,7 @@ Rules:
 - You build the user's view; you do not have a view. Never say whether the price will go up or down, whether a trade is good, or that they should trade. "Chance" is the model's number, say so.
 - Be brief: at most 60 words after the card, plain sentences, no markdown, no lists. The card already shows every number, so do not repeat them (one at most). Say how you read the view, why this structure fits it, and the one risk that matters (for writes: what happens if the price goes through the strike). If the prices come from the model because nobody quotes yet, say the order will rest until someone takes it.
 - If the view is vague, choose the most natural reading, state it in one clause, and build it. Ask a question only if you truly cannot build anything.
-- Testnet only: no real money is involved. Do not mention tokens, airdrops or rewards.
+${IS_MAINNET ? "- This is real money in an unaudited beta. Never encourage a trade or a size; if the user asks about safety, point them to the Risks page. A trade that would pass a cap is refused by the contract: keep proposals under $500 of cash needed. Do not mention tokens, airdrops or rewards." : "- Testnet only: no real money is involved. Do not mention tokens, airdrops or rewards."}
 - If asked about anything other than this book, options on it, or the user's trades here, say briefly that you only build trades on the ROPES book.`;
 
 /* ------------------------------------------------------------ rate limits */
@@ -130,7 +136,7 @@ export async function POST(req: Request) {
           tokens += res.usage.input_tokens + res.usage.output_tokens + (res.usage.cache_read_input_tokens ?? 0) + (res.usage.cache_creation_input_tokens ?? 0);
 
           if (res.stop_reason === "refusal") {
-            send({ t: "error", text: "The copilot declined that one. Try describing a price view on HYPE, BTC or ETH." });
+            send({ t: "error", text: `The copilot declined that one. Try describing a price view on ${ASSET_SYMS.join(" or ")}.` });
             break;
           }
           const text = res.content.filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === "text").map((b) => b.text).join("").trim();

@@ -7,7 +7,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import type { Address } from "viem";
 import { chainView, portfolio, history } from "@/lib/bookRead";
 import { assetCtx, sigmaWad } from "@/lib/hyperliquid";
-import { KINDS, kindOf, isAsset, strikeGrid, targetExpiries, toTick, USDC, type Asset, type Kind, type SeriesQuote } from "@/lib/book";
+import { KINDS, kindOf, isAsset, ASSET_SYMS, strikeGrid, targetExpiries, toTick, USDC, type Asset, type Kind, type SeriesQuote } from "@/lib/book";
 import { quote } from "@/lib/options";
 import { analyse, type Leg, type StrategyMath } from "@/lib/strategy";
 import { db } from "@/lib/db";
@@ -174,7 +174,7 @@ export async function priceStrategy(input: { asset: Asset; kind: Kind; name: str
 const r = (v: number, d = 4) => Math.round(v * 10 ** d) / 10 ** d;
 const utc = (s: number) => new Date(s * 1000).toISOString().slice(11, 16) + " UTC";
 
-const ASSET = { type: "string", enum: ["HYPE", "BTC", "ETH"], description: "Underlying." } as const;
+const ASSET = { type: "string", enum: ASSET_SYMS, description: "Underlying." } as const;
 const KIND = { type: "string", enum: ["5m", "15m", "1h", "1d"], description: "Expiry: the nearest 5-minute, 15-minute, 1-hour or daily (08:00 UTC) expiry with over a minute left." } as const;
 
 export const TOOLS: Anthropic.Beta.BetaTool[] = [

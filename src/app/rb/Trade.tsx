@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { formatEther, type Address } from "viem";
-import { EXPIRIES, chain, quote, countdown, secondsToExpiry, px, type Expiry } from "@/lib/options";
+import { EXPIRIES as ALL_EXPIRIES, BOOK_EXPIRIES, chain, quote, countdown, secondsToExpiry, px, type Expiry } from "@/lib/options";
 import { KINDS, ASSETS, assetOf, isAsset, fmtK, kindOfExpiry, type Asset, type SeriesQuote, type Level, type Kind } from "@/lib/book";
 import type { ChainView, Position, OpenOrder, Trade as PastTrade } from "@/lib/bookRead";
 import { COLLATERAL, EXPLORER, IS_MAINNET, CASH } from "@/lib/elysium";
@@ -19,6 +19,7 @@ interface Pick {
   side: Side;
 }
 type Book = Exclude<Expiry, "1m">;
+const EXPIRIES = IS_MAINNET ? BOOK_EXPIRIES : ALL_EXPIRIES;
 
 /** One strike of the live chain: the call and put series, if listed, and the model's view. */
 interface Line {
@@ -514,7 +515,7 @@ function ConnectButton({ onConnected }: { onConnected: (a: Address) => void }) {
   const [err, setErr] = useState<string | null>(null);
   if (!has) {
     return (
-      <Link className="rb-btn big" href="/wallet">
+      <Link className="rb-btn big" href={IS_MAINNET ? "/docs/quickstart" : "/wallet"}>
         Get a wallet to trade
       </Link>
     );

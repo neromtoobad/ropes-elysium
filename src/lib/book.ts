@@ -65,7 +65,7 @@ const vaultAddr = (env: string | undefined, fallback: string) => {
   return (v || (IS_MAINNET ? null : fallback)) as `0x${string}` | null;
 };
 
-export const ASSETS: AssetSpec[] = [
+const ALL_ASSETS: AssetSpec[] = [
   {
     sym: "HYPE",
     name: "Hyperliquid",
@@ -91,9 +91,16 @@ export const ASSETS: AssetSpec[] = [
     vault: vaultAddr(process.env.NEXT_PUBLIC_VAULT_ETH, "0xaD44Ebe6d67e90ff8f6af9409049eff9B4730Ac6"),
     steps: { "5m": 2, "15m": 5, "1h": 10, "1d": 50 },
     dp: 0,
-    size: "1",
+    // 1 ETH locks ~$1,700, above the beta's $500 wallet cap
+    size: IS_MAINNET ? "0.1" : "1",
   },
 ];
+
+/**
+ * The mainnet beta lists HYPE and ETH: BTC's smallest option (0.1 BTC) locks
+ * thousands of dollars, above the beta caps, so DeployBookV2 does not list it there.
+ */
+export const ASSETS: AssetSpec[] = IS_MAINNET ? ALL_ASSETS.filter((a) => a.sym !== "BTC") : ALL_ASSETS;
 export const ASSET_SYMS = ASSETS.map((a) => a.sym);
 export const isAsset = (v: unknown): v is Asset => typeof v === "string" && (ASSET_SYMS as string[]).includes(v);
 export const assetOf = (sym: Asset) => ASSETS.find((a) => a.sym === sym)!;
