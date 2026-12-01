@@ -112,8 +112,9 @@ export default function Vault() {
             <div className="rb-kicker">backstop vaults · Elysium {IS_MAINNET ? "mainnet beta" : "testnet"}</div>
             <h1>Be the other side of the book.</h1>
             <p className="rb-mute">
-              Each market has its own vault. It quotes a bid and an ask around the model price on any series a trader opens, so there is always a price to hit. Deposit {CASH}
+              Each market has its own vault. It quotes a bid and an ask around the model price on any series a trader opens, so there is always a price to hit. Deposit {CASH}{" "}
               and you own a slice of it: the spread it earns and the options it holds. When traders are right, the vault pays.
+              {IS_MAINNET ? " In the beta the vaults start empty: they quote only once people deposit." : ""}
             </p>
             <div className="rb-tabs assets" role="tablist" aria-label="Which vault">
               {ASSETS.map((a) => (

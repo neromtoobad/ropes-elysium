@@ -30,12 +30,20 @@ export default function Home({ rounds }: { rounds: number | null }) {
             <i />
             {IS_MAINNET ? "Mainnet beta · real USDC, capped" : "The options book is live · testnet"}
           </span>
-          <h1>
-            Every minute
-            <br />
-            is an <em>expiry</em>.
-          </h1>
-          <p>ROPES is an options exchange for HYPE. Pick a price on the rope, buy or sell, and get paid on Hyperliquid&apos;s price at expiry. All onchain.</p>
+          {IS_MAINNET ? (
+            <h1>
+              Options that expire
+              <br />
+              in <em>minutes</em>.
+            </h1>
+          ) : (
+            <h1>
+              Every minute
+              <br />
+              is an <em>expiry</em>.
+            </h1>
+          )}
+          <p>ROPES is an options exchange for {IS_MAINNET ? "HYPE and ETH" : "HYPE"}. Pick a price on the rope, buy or sell, and get paid on Hyperliquid&apos;s price at expiry. All onchain.</p>
           <div className="ctas">
             <Link href="/trade" className="rb-btn big">
               Open the book
@@ -74,7 +82,7 @@ export default function Home({ rounds }: { rounds: number | null }) {
         </section>
 
         <div className="rb-center gap">
-          <div className="rb-kicker">from one minute to one day</div>
+          <div className="rb-kicker">{IS_MAINNET ? "from five minutes to one day" : "from one minute to one day"}</div>
           <h2 className="rb-h2">
             Pick your <em>expiry</em>.
           </h2>

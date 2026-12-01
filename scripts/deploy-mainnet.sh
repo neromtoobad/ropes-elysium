@@ -62,11 +62,7 @@ COLLATERAL="$USDC" OPERATOR="$KEEPER" FEE_RECIPIENT="$ADMIN" ADMIN="$ADMIN" GUAR
 [ -f broadcast/DeployBookV2.s.sol/99901/run-latest.json ] || { echo "The deploy did not finish. Tell Claude before running anything again."; exit 1; }
 
 # 4. send what is left back to ADMIN
-left=$(cast balance "$DEPLOYER" --rpc-url "$RPC")
-fee=$((21000 * GAS_PRICE))
-if [ "$left" -gt "$fee" ]; then
-  cast send "$ADMIN" --value $((left - fee)) --private-key "$PK" --rpc-url "$RPC" --gas-price "$GAS_PRICE" > /dev/null \
-    && echo "Sent the leftover $(cast from-wei $((left - fee))) HYPE back to $ADMIN"
-fi
+ADMIN="$ADMIN" RPC="$RPC" KEYFILE="$KEYFILE" ./scripts/sweep-deployer.sh \
+  || echo "The leftover HYPE did not go back. Run ./scripts/sweep-deployer.sh again."
 
 say "Done. Tell Claude: deployed."

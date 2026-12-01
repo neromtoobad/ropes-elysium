@@ -8,6 +8,18 @@ export type PatchNote = { date: string; title: string; items: string[] };
 export const PATCH_NOTES: PatchNote[] = [
   {
     date: "2026-12-01",
+    title: "Mainnet beta",
+    items: [
+      "playropes.xyz now runs on Elysium mainnet with real USDC: HYPE and ETH options, 5-minute, 15-minute, 1-hour and 1-day expiries.",
+      "It is a beta before an outside audit, so the contracts cap it: $500 a wallet, $2,000 a series, $10,000 in the whole book.",
+      "Every owner change waits 48 hours in public, a guardian can pause new business at once, and exits keep working while paused. Nobody can move funds out of the book.",
+      "The backstop vaults start empty, so the book is traders' own orders until people deposit.",
+      "All seven contracts are verified on the Elysium explorer. Addresses and roles are in the docs under Contracts & addresses.",
+      "Climb, the one-minute testnet game, is retired.",
+    ],
+  },
+  {
+    date: "2026-12-01",
     title: "Risks page, and the beta book rehearsed",
     items: [
       "New /risk page: every way to lose money on the book in plain words (the premium, a writer's collateral, the vaults, the settlement price, contract bugs, what the team can still do).",

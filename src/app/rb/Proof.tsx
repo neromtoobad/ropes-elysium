@@ -73,7 +73,7 @@ export default function Proof() {
           <div className="rb-kicker">proof · read from Elysium {IS_MAINNET ? "mainnet" : "testnet"}{p ? ` · block ${p.block.toLocaleString("en-US")}` : ""}</div>
           <h1>Check every number.</h1>
           <p className="rb-mute">
-            Everything on this page is read from the chain: the book&apos;s logs since it went live on {p?.since.date ?? "26 Nov 2026"}, and its contracts&apos; state right now. Each
+            Everything on this page is read from the chain: the book&apos;s logs since it went live on {p?.since.date ?? (IS_MAINNET ? "1 Dec 2026" : "26 Nov 2026")}, and its contracts&apos; state right now. Each
             settlement price is checked against the open of Hyperliquid&apos;s own 1-minute candle. Every row links to the transaction behind it. Wallets ROPES runs (the vaults,
             the keeper, the owner) are counted apart.
           </p>
