@@ -76,7 +76,7 @@ export default function Proof() {
               <div className="st">
                 <span className="k rb-mono">settlements = Hyperliquid</span>
                 <b className={posts.checked && posts.matched === posts.checked ? "rb-up" : undefined}>
-                  {posts.matched} / {posts.checked}
+                  {posts.total && !posts.checked ? "checking…" : `${posts.matched} / ${posts.checked}`}
                 </b>
                 <small className="rb-faint">posted price equals the candle open, to the last digit{posts.corrected ? ` · ${posts.corrected} corrected` : ""}</small>
               </div>

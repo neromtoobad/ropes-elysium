@@ -139,7 +139,12 @@ async function check(posts: PostRow[]) {
     const lo = Math.min(...list.map((p) => p.expiry)) * 1000;
     const hi = Math.max(...list.map((p) => p.expiry)) * 1000 + 60_000;
     // Hyperliquid returns at most 5000 candles a call: a few hours of minutes covers the recent postings.
-    const cs = await candles(asset, lo, hi).catch(() => []);
+    const cs = await candles(asset, lo, hi)
+      .catch(() => new Promise<void>((r) => setTimeout(r, 1500)).then(() => candles(asset, lo, hi)))
+      .catch((e) => {
+        console.warn(`[proof] candles ${asset} failed:`, (e as Error).message);
+        return [];
+      });
     const open = new Map(cs.map((c) => [c.t, c.o]));
     for (const p of list) {
       const o = open.get(p.expiry * 1000);
