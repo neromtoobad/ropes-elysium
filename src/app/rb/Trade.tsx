@@ -6,7 +6,7 @@ import { formatEther, type Address } from "viem";
 import { EXPIRIES, chain, quote, countdown, secondsToExpiry, px, type Expiry } from "@/lib/options";
 import { KINDS, ASSETS, assetOf, isAsset, fmtK, kindOfExpiry, type Asset, type SeriesQuote, type Level, type Kind } from "@/lib/book";
 import type { ChainView, Position, OpenOrder, Trade as PastTrade } from "@/lib/bookRead";
-import { COLLATERAL, EXPLORER } from "@/lib/elysium";
+import { COLLATERAL, EXPLORER, IS_MAINNET, CASH } from "@/lib/elysium";
 import { useAccount, connect, mintTestUsdc, gasBalance, collateralBalance, useHasWallet } from "@/app/wallet";
 import { buy, sell, write, buyBack, cancel, redeem, claim, explain } from "./bookTx";
 import { Nav, Footer, usePrice, useNow, type Price } from "./Chrome";
@@ -183,7 +183,7 @@ export default function Trade() {
       if (qty > long) return { label: `You hold ${long}: sell up to ${long}`, run: null };
       return { label: `${market ? "Sell" : "Offer"} ${qty} (close)`, run: () => sell(account, t, market) };
     }
-    return { label: `Write ${qty} ${pick!.side}${qty === 1 ? "" : "s"}`, run: () => write(account, t), why: `Locks $${(series.strike * qty).toLocaleString("en-US", { maximumFractionDigits: 2 })} tUSDC until expiry; you keep the premium.` };
+    return { label: `Write ${qty} ${pick!.side}${qty === 1 ? "" : "s"}`, run: () => write(account, t), why: `Locks $${(series.strike * qty).toLocaleString("en-US", { maximumFractionDigits: 2 })} ${CASH} until expiry; you keep the premium.` };
   })();
 
   const act = useCallback(
@@ -247,7 +247,13 @@ export default function Trade() {
             ),
           )}
           <p className="aside-note rb-mono rb-faint">
-            Live on Elysium testnet. Every option is fully backed by tUSDC: no margin, no liquidations. One-minute up or down lives in Climb.
+            {IS_MAINNET ? (
+              <>
+                Beta on Elysium mainnet, with real USDC and caps. Every option is fully backed: no margin, no liquidations. <Link className="rb-cy" href="/risk">Read the risks</Link>.
+              </>
+            ) : (
+              <>Live on Elysium testnet. Every option is fully backed by tUSDC: no margin, no liquidations. One-minute up or down lives in Climb.</>
+            )}
           </p>
         </aside>
 
@@ -352,7 +358,7 @@ export default function Trade() {
                   value={kind === "market" ? (livePx !== null ? px(livePx) : "") : (limit ?? (usePx !== null ? px(usePx) : ""))}
                   onChange={(e) => setLimit(e.target.value.replace(/[^0-9.]/g, ""))}
                 />
-                <small>tUSDC</small>
+                <small>{CASH}</small>
               </div>
             </div>
             <div>
@@ -585,7 +591,7 @@ function Positions({
     return (
       <div className="pos">
         <div className="rb-kicker">positions</div>
-        <p className="rb-mono rb-faint">Connect a wallet to see your positions. Test tUSDC and gas are free here.</p>
+        <p className="rb-mono rb-faint">Connect a wallet to see your positions.{IS_MAINNET ? "" : " Test tUSDC and gas are free here."}</p>
       </div>
     );
   }
@@ -603,20 +609,22 @@ function Positions({
       <div className="rb-kicker">positions</div>
       <div className="bal rb-mono">
         <span>
-          {d?.usdc !== null && d?.usdc !== undefined ? d.usdc.toFixed(2) : "…"} <small>tUSDC</small>
+          {d?.usdc !== null && d?.usdc !== undefined ? d.usdc.toFixed(2) : "…"} <small>{CASH}</small>
         </span>
         <span>
           {d?.gas !== null && d?.gas !== undefined ? d.gas.toFixed(5) : "…"} <small>HYPE gas</small>
         </span>
       </div>
-      <div className="taps">
-        <button className="rb-btn ghost sm" disabled={!!busy} onClick={() => act("mint", () => mintTestUsdc(account, COLLATERAL), "10,000 test tUSDC minted.")}>
-          {busy === "mint" ? "Minting…" : "Mint 10k tUSDC"}
-        </button>
-        <button className="rb-btn ghost sm" disabled={drip === "…"} onClick={getGas}>
-          {drip === "…" ? "Sending…" : "Get gas"}
-        </button>
-      </div>
+      {!IS_MAINNET && (
+        <div className="taps">
+          <button className="rb-btn ghost sm" disabled={!!busy} onClick={() => act("mint", () => mintTestUsdc(account, COLLATERAL), "10,000 test tUSDC minted.")}>
+            {busy === "mint" ? "Minting…" : "Mint 10k tUSDC"}
+          </button>
+          <button className="rb-btn ghost sm" disabled={drip === "…"} onClick={getGas}>
+            {drip === "…" ? "Sending…" : "Get gas"}
+          </button>
+        </div>
+      )}
       {drip && drip !== "…" && <p className="rb-mono rb-faint">{drip}</p>}
 
       {!d ? (
@@ -643,7 +651,7 @@ function Positions({
                   </small>
                 </div>
                 {expired ? (
-                  <button className="rb-btn ghost sm" disabled={!p.final || !!busy} title={p.final ? "Collect what this position pays" : "Final 10 minutes after expiry"} onClick={() => act(`r${p.id}`, () => redeem(account, p.id), "Redeemed. tUSDC is in your wallet.")}>
+                  <button className="rb-btn ghost sm" disabled={!p.final || !!busy} title={p.final ? "Collect what this position pays" : "Final 10 minutes after expiry"} onClick={() => act(`r${p.id}`, () => redeem(account, p.id), `Redeemed. ${CASH} is in your wallet.`)}>
                     {busy === `r${p.id}` ? "…" : p.final ? "Redeem" : "Final soon"}
                   </button>
                 ) : (
@@ -673,7 +681,7 @@ function Positions({
       )}
       {d && d.unclaimed > 0 && (
         <button className="rb-btn ghost sm" disabled={!!busy} onClick={() => act("claim", () => claim(account), "Claimed.")}>
-          Claim {d.unclaimed.toFixed(2)} tUSDC
+          Claim {d.unclaimed.toFixed(2)} {CASH}
         </button>
       )}
       <History account={account} />

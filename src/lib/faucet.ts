@@ -18,7 +18,7 @@ import { createWalletClient, http, parseEther, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { db } from "./db";
 import { publicClient } from "./chain";
-import { elysium, RPC_URL } from "./elysium";
+import { elysium, RPC_URL, IS_MAINNET } from "./elysium";
 
 /** ~40 transactions at Elysium's 0.1 gwei: a mint, a deposit and every
  *  withdrawal for weeks. Small on purpose: test HYPE is hard to come by, so
@@ -49,6 +49,7 @@ export async function faucetStatus() {
 
 /** Send one drip, or say plainly why not. */
 export async function drip(to: `0x${string}`): Promise<{ tx: string } | { error: string; status: number }> {
+  if (IS_MAINNET) return { error: "no faucet on mainnet", status: 404 };
   if (!client || !account) return { error: "the gas faucet isn't set up yet — use the Elysium faucet for now", status: 503 };
   const address = to.toLowerCase();
 

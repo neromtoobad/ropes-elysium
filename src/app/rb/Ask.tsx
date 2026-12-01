@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Address } from "viem";
 import { fmtK, type Asset, type Kind } from "@/lib/book";
+import { IS_MAINNET } from "@/lib/elysium";
 import type { Proposal } from "@/lib/ask/tools";
 
 /**
@@ -182,7 +183,7 @@ export default function Ask({ asset, kind, account, onLoad, loaded }: { asset: A
               )}
             </div>
           ))}
-          <p className="fine rb-mono rb-faint">Testnet only. It builds your view into a trade; it has no view of its own. You sign every leg.</p>
+          <p className="fine rb-mono rb-faint">{IS_MAINNET ? "Not advice." : "Testnet only."} It builds your view into a trade; it has no view of its own. You sign every leg.</p>
         </div>
       )}
     </div>

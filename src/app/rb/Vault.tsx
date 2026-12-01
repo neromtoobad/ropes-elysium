@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Address } from "viem";
 import type { VaultView, VaultWallet } from "@/lib/bookRead";
-import { EXPLORER } from "@/lib/elysium";
+import { EXPLORER, IS_MAINNET, CASH } from "@/lib/elysium";
 import { ASSETS, isAsset, fmtK, type Asset } from "@/lib/book";
 import { useAccount, connect, useHasWallet } from "@/app/wallet";
 import { vaultDeposit, vaultWithdraw, explain } from "./bookTx";
@@ -70,13 +70,13 @@ export default function Vault() {
         ? "Enter an amount"
         : over
           ? tab === "in"
-            ? "More than your tUSDC"
+            ? `More than your ${CASH}`
             : "More than your stake"
           : outOfIdle
-            ? "More than the vault's idle tUSDC"
+            ? `More than the vault's idle ${CASH}`
             : tab === "in"
-              ? `Deposit ${fmt(n)} tUSDC`
-              : `Withdraw ${fmt(n)} tUSDC`;
+              ? `Deposit ${fmt(n)} ${CASH}`
+              : `Withdraw ${fmt(n)} ${CASH}`;
 
   const go = useCallback(async () => {
     if (!account || n <= 0) return;
@@ -89,7 +89,7 @@ export default function Vault() {
         tab === "in"
           ? await vaultDeposit(asset, account, n, onWait)
           : await vaultWithdraw(asset, account, mine && mine.value > 0 ? Math.min(1, n / mine.value) : 0, onWait);
-      setMsg({ ok: true, text: tab === "in" ? "Deposited. Your shares are in the vault." : "Withdrawn. tUSDC is in your wallet.", tx });
+      setMsg({ ok: true, text: tab === "in" ? "Deposited. Your shares are in the vault." : `Withdrawn. ${CASH} is in your wallet.`, tx });
       setAmount("");
       refresh();
     } catch (e) {
@@ -109,10 +109,10 @@ export default function Vault() {
       <main className="vwrap">
         <section className="top">
           <div className="lede">
-            <div className="rb-kicker">backstop vaults · Elysium testnet</div>
+            <div className="rb-kicker">backstop vaults · Elysium {IS_MAINNET ? "mainnet beta" : "testnet"}</div>
             <h1>Be the other side of the book.</h1>
             <p className="rb-mute">
-              Each market has its own vault. It quotes a bid and an ask around the model price on any series a trader opens, so there is always a price to hit. Deposit tUSDC
+              Each market has its own vault. It quotes a bid and an ask around the model price on any series a trader opens, so there is always a price to hit. Deposit {CASH}
               and you own a slice of it: the spread it earns and the options it holds. When traders are right, the vault pays.
             </p>
             <div className="rb-tabs assets" role="tablist" aria-label="Which vault">
@@ -123,7 +123,7 @@ export default function Vault() {
               ))}
             </div>
             <div className="stats rb-mono rb-num">
-              <Stat k="vault value" v={v ? `$${fmt(v.nav)}` : "…"} sub="tUSDC, options at model price" />
+              <Stat k="vault value" v={v ? `$${fmt(v.nav)}` : "…"} sub={`${CASH}, options at model price`} />
               <Stat k="share price" v={v ? v.sharePrice.toFixed(6) : "…"} sub={v ? `${pct(v.sharePrice - 1)} since launch` : ""} subClass={v && v.sharePrice >= 1 ? "rb-up" : "rb-down"} />
               <Stat k="spread" v={v ? `±${v.halfSpreadPct}%` : "…"} sub={v ? `${v.quoteQty} ${asset} a side, ≤${v.maxPosition} a series` : ""} />
               <Stat k={`${asset} mark`} v={v?.mark ? `$${v.mark >= 1000 ? fmt(v.mark) : v.mark.toFixed(3)}` : "…"} sub={v?.markAgeSecs !== null && v?.markAgeSecs !== undefined ? `updated ${ago(v.markAgeSecs)} ago · σ ${(v.sigma * 100).toFixed(0)}%` : ""} />
@@ -164,12 +164,12 @@ export default function Vault() {
                 <button className="max rb-mono" disabled={!account || max <= 0} onClick={() => setAmount(String(Math.floor(max * 100) / 100))}>
                   max
                 </button>
-                <small>tUSDC</small>
+                <small>{CASH}</small>
               </div>
             </div>
             <dl className="rb-mono rb-num sum">
               <div>
-                <dt>{tab === "in" ? "your tUSDC" : "your stake"}</dt>
+                <dt>{tab === "in" ? `your ${CASH}` : "your stake"}</dt>
                 <dd>{account ? `$${fmt(max)}` : "–"}</dd>
               </div>
               <div>
@@ -200,8 +200,8 @@ export default function Vault() {
             ) : (
               <p className="rb-mono rb-faint why">
                 {tab === "in"
-                  ? "Shares are priced at the vault's value, with its options marked to Hyperliquid's price. First deposit asks for one tUSDC approval."
-                  : "Paid from idle tUSDC at the vault's value. What is locked behind open options frees up as they expire."}
+                  ? `Shares are priced at the vault's value, with its options marked to Hyperliquid's price. First deposit asks for one ${CASH} approval.`
+                  : `Paid from idle ${CASH} at the vault's value. What is locked behind open options frees up as they expire.`}
               </p>
             )}
             {account && mine && mine.shares > 0 && (
@@ -211,7 +211,11 @@ export default function Vault() {
             )}
             {account && mine && mine.usdc < 1 && tab === "in" && (
               <p className="rb-mono rb-faint why">
-                No tUSDC yet? <Link href="/trade" className="rb-cy">Mint 10k on /trade</Link>.
+                {IS_MAINNET ? (
+                  <>No USDC on Elysium yet. Bridge some first; the vault takes only the USDC listed on <Link href="/proof" className="rb-cy">/proof</Link>.</>
+                ) : (
+                  <>No tUSDC yet? <Link href="/trade" className="rb-cy">Mint 10k on /trade</Link>.</>
+                )}
               </p>
             )}
           </div>
@@ -301,7 +305,7 @@ export default function Vault() {
               <b>It never quotes a stale price.</b> Quotes use Hyperliquid's mark, pushed onchain by the keeper; the vault refuses one more than {v?.maxStaleSecs ?? 10} seconds old, pulls quotes a minute before expiry and when nobody is trading a series.
             </li>
             <li>
-              <b>Withdrawals come from idle tUSDC.</b> Money behind open options returns as they settle. This is testnet tUSDC: it has no value.
+              <b>Withdrawals come from idle {CASH}.</b> Money behind open options returns as they settle. {IS_MAINNET ? "" : "This is testnet tUSDC: it has no value."}
             </li>
           </ul>
           <p className="rb-mono rb-faint small">

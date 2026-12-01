@@ -12,19 +12,30 @@
  *   2. settle        post each (asset, expiry) price: the Hyperliquid 1-minute
  *                    candle OPEN of the expiry minute, the same number Climb
  *                    settles on and scripts/audit.ts checks. Final 10 min later.
+ *                    v2: posted to the KeeperOracle behind the PrecompileOracle;
+ *                    a post more than maxMoveBps from the last one is not sent
+ *                    (the contract would refuse it) and is flagged for the
+ *                    owner, who posts without the limit.
+ *   2b. capture      v2, once a HyperCore price source is accepted: call
+ *                    PrecompileOracle.capture in the first seconds after each
+ *                    expiry, so the price is read onchain and no post is needed.
  *   3. vaults        requote the series traders are looking at (on demand —
  *                    a timer over every series would burn ~3 HYPE a day),
  *                    pull quotes from series nobody is watching, harvest
  *                    expired ones.
  *   4. top-ups       keep the owner and faucet wallets in gas.
+ *
+ * On mainnet (NEXT_PUBLIC_NETWORK=mainnet) the keeper never mints: vaults are
+ * funded by depositors, not seeded from a faucet.
  */
 import { parseEther, formatEther, erc20Abi, parseAbi } from "viem";
 import { publicClient, wallet, HOUSE, COLLATERAL } from "../lib/chain";
 import { db } from "../lib/db";
+import { IS_MAINNET } from "../lib/elysium";
 import { readMark, candleOpen, sigmaWad, type Mark } from "../lib/hyperliquid";
 import {
-  BOOK, ORACLE, ASSETS, KINDS, bookAbi, oracleAbi, vaultAbi, assetOf, assetFromB32,
-  targetExpiries, strikeGrid, strikeE8, type Asset,
+  BOOK, ORACLE, KEEPER_ORACLE, BOOK_V2, ASSETS, KINDS, bookAbi, oracleAbi, keeperV2Abi, precompileOracleAbi,
+  vaultAbi, assetOf, assetFromB32, targetExpiries, strikeGrid, strikeE8, type Asset,
 } from "../lib/book";
 
 const log = (...a: unknown[]) => console.log(new Date().toISOString().slice(11, 19), "[book]", ...a);
@@ -55,6 +66,12 @@ const byKey = new Map<string, number>();
 let scanned = 0;
 const posted = new Set<string>(); // `${asset}:${expiry}` whose price is on chain
 const harvested = new Set<number>();
+/** v2: posts the move limit would refuse, waiting for the owner. Re-checked every 10 min, alerted once. */
+const blocked = new Map<string, number>();
+const BLOCKED_RECHECK_MS = 10 * 60_000;
+/** v2: (asset:expiry) already captured onchain, or past its capture window. */
+const captureDone = new Set<string>();
+let srcCache: { since: number; on: boolean; window: number; at: number } | null = null;
 let lastTopupAt = 0;
 let lastRun = 0;
 let enabled: boolean | null = null;
@@ -165,26 +182,105 @@ async function settle(budget: { tx: number }) {
     const k = `${s.asset}:${s.expiry}`;
     if (s.expiry <= now - 2 && !posted.has(k)) due.set(k, { asset: s.asset, expiry: s.expiry });
   }
+  const src = BOOK_V2 ? await priceSource() : null;
   for (const [k, { asset, expiry }] of [...due.entries()].sort((a, b) => a[1].expiry - b[1].expiry)) {
     if (budget.tx <= 0) return;
     const b32 = assetOf(asset).b32;
-    const [price] = await publicClient.readContract({ address: ORACLE, abi: oracleAbi, functionName: "pending", args: [b32, BigInt(expiry)] });
+    const [price] = await publicClient.readContract({ address: KEEPER_ORACLE, abi: oracleAbi, functionName: "pending", args: [b32, BigInt(expiry)] });
     if (price > 0n) {
       posted.add(k);
       continue;
     }
+    // v2 with a live source: the precompile oracle prices this expiry. A post is only
+    // the fallback if nobody captured in the window, so wait until the capture had its chance.
+    if (src?.on && expiry >= src.since) {
+      const [cp] = await publicClient.readContract({ address: ORACLE, abi: precompileOracleAbi, functionName: "captured", args: [b32, BigInt(expiry)] });
+      if (cp > 0n) {
+        posted.add(k);
+        continue;
+      }
+      if (now < expiry + src.window + 30) continue;
+      log(`ALERT ${asset} ${iso(expiry)}: no capture in the window, posting the candle as the fallback`);
+    }
+    const b = blocked.get(k);
+    if (b && Date.now() - b < BLOCKED_RECHECK_MS) continue;
     // Expired more than a day ago and never posted (the keeper was down): post anyway — the candle is permanent.
     const open = await candleOpen(asset, expiry * 1000, 3000);
     if (!open) continue; // not published yet; next tick
+    if (BOOK_V2 && !(await withinMoveLimit(asset, open.raw, k, expiry, open.price))) continue;
     budget.tx--;
     const ok = await send(
-      () => wallet().writeContract({ address: ORACLE, abi: oracleAbi, functionName: "post", args: [b32, BigInt(expiry), open.raw] }),
-      `post ${asset} ${new Date(expiry * 1000).toISOString().slice(11, 16)} = ${open.price}`,
+      () => wallet().writeContract({ address: KEEPER_ORACLE, abi: oracleAbi, functionName: "post", args: [b32, BigInt(expiry), open.raw] }),
+      `post ${asset} ${iso(expiry).slice(11)} = ${open.price}`,
     );
     if (ok) {
       posted.add(k);
-      log(`settlement ${new Date(expiry * 1000).toISOString().slice(0, 16)}Z ${asset} ${open.price} (final in 10 min)`);
+      blocked.delete(k);
+      log(`settlement ${iso(expiry)}Z ${asset} ${open.price} (final in 10 min)`);
     }
+  }
+}
+
+const iso = (sec: number) => new Date(sec * 1000).toISOString().slice(0, 16);
+
+/**
+ * v2: would the operator's post pass the KeeperOracle's move limit? The
+ * contract refuses a price more than maxMoveBps from the last post made in
+ * the past day. Checked here first so a real crash costs no gas and does not
+ * retry every tick: the expiry is parked and flagged, and the owner (the
+ * Safe) posts it without the limit.
+ */
+async function withinMoveLimit(asset: Asset, raw: bigint, k: string, expiry: number, price: number): Promise<boolean> {
+  const b32 = assetOf(asset).b32;
+  const [[last, at], bps] = await Promise.all([
+    publicClient.readContract({ address: KEEPER_ORACLE, abi: keeperV2Abi, functionName: "lastPost", args: [b32] }),
+    publicClient.readContract({ address: KEEPER_ORACLE, abi: keeperV2Abi, functionName: "maxMoveBps" }),
+  ]);
+  if (at === 0n || Date.now() / 1000 > Number(at) + 86_400) return true;
+  const diff = raw > last ? raw - last : last - raw;
+  if (diff * 10_000n <= last * BigInt(bps)) return true;
+  if (!blocked.has(k)) {
+    log(`ALERT ${asset} ${iso(expiry)}: candle ${price} is ${(Number(diff) / Number(last) * 100).toFixed(1)}% from the last post (limit ${bps / 100}%). Not posted — the owner must post it (KeeperOracle.post from the Safe).`);
+  }
+  blocked.set(k, Date.now());
+  return false;
+}
+
+/** v2: the PrecompileOracle's price source, re-read once a minute (it changes only through a 2-day delay). */
+async function priceSource() {
+  if (srcCache && Date.now() - srcCache.at < 60_000) return srcCache;
+  const [source, since, window] = await Promise.all([
+    publicClient.readContract({ address: ORACLE, abi: precompileOracleAbi, functionName: "source" }),
+    publicClient.readContract({ address: ORACLE, abi: precompileOracleAbi, functionName: "sourceSince" }),
+    publicClient.readContract({ address: ORACLE, abi: precompileOracleAbi, functionName: "captureWindow" }),
+  ]);
+  srcCache = { on: !/^0x0{40}$/i.test(source), since: Number(since), window: Number(window), at: Date.now() };
+  return srcCache;
+}
+
+/**
+ * 2b. v2: capture each expiry from HyperCore in the first seconds after it.
+ * Runs on every executor tick (not the 4-second book cadence): the window is
+ * only `captureWindow` seconds long. Anyone may call capture; the keeper just
+ * makes sure someone does. A capture that misses falls back to the post.
+ */
+async function captureDue() {
+  const src = await priceSource();
+  if (!src.on) return;
+  const now = Math.floor(Date.now() / 1000);
+  for (const s of series.values()) {
+    const k = `${s.asset}:${s.expiry}`;
+    if (captureDone.has(k) || s.expiry < src.since || s.expiry > now) continue;
+    if (now >= s.expiry + src.window) {
+      captureDone.add(k); // missed or done; the settle job handles the fallback
+      continue;
+    }
+    captureDone.add(k);
+    const ok = await send(
+      () => wallet().writeContract({ address: ORACLE, abi: precompileOracleAbi, functionName: "capture", args: [assetOf(s.asset).b32, BigInt(s.expiry)] }),
+      `capture ${s.asset} ${iso(s.expiry).slice(11)}`,
+    );
+    if (ok) log(`captured ${s.asset} ${iso(s.expiry)}Z from HyperCore`);
   }
 }
 
@@ -290,6 +386,10 @@ async function seedVault(asset: Asset) {
   const V = assetOf(asset).vault;
   const mem = memOf(asset);
   if (!V || mem.seeded) return;
+  if (IS_MAINNET) {
+    mem.seeded = true; // real USDC: vaults are funded by depositors, never minted
+    return;
+  }
   const shares = await publicClient.readContract({ address: V, abi: vaultAbi, functionName: "totalShares" });
   if (shares > 0n) {
     mem.seeded = true;
@@ -335,9 +435,20 @@ async function marks(assets: Asset[]): Promise<Map<Asset, Mark>> {
 export async function bookTick(climbBusy = false) {
   if (enabled === null) {
     enabled = process.env.BOOK_JOBS !== "0";
-    if (enabled) log(`book ${BOOK} · oracle ${ORACLE} · vaults ${ASSETS.map((a) => `${a.sym} ${a.vault ?? "none"}`).join(", ")}`);
+    if (enabled) {
+      log(`book ${BOOK} · oracle ${ORACLE}${BOOK_V2 ? ` (keeper ${KEEPER_ORACLE})` : ""} · vaults ${ASSETS.map((a) => `${a.sym} ${a.vault ?? "none"}`).join(", ")}`);
+      if (IS_MAINNET && !BOOK_V2) log("ALERT mainnet without a v2 book: set NEXT_PUBLIC_BOOK_KEEPER_ORACLE");
+    }
   }
   if (!enabled) return;
+  // v2 capture first and on every tick: its window is seconds long.
+  if (BOOK_V2) {
+    try {
+      await captureDue();
+    } catch (err) {
+      log(`capture: ${String((err as Error).message ?? err).split("\n")[0].slice(0, 160)}`);
+    }
+  }
   const sec = new Date().getUTCSeconds();
   if (sec >= 52 || Date.now() - lastRun < 4000) return;
   lastRun = Date.now();

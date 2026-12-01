@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { IS_MAINNET } from "@/lib/elysium";
 import { useState } from "react";
 import { EXPIRIES, quote, countdown, secondsToExpiry, expiresAt, px, type Expiry } from "@/lib/options";
 import { Nav, Footer, usePrice, useNow } from "./Chrome";
@@ -25,7 +26,7 @@ export default function Home({ rounds }: { rounds: number | null }) {
         <header className="hero">
           <span className="rb-pill">
             <i />
-            The options book is live · testnet
+            {IS_MAINNET ? "The options book · mainnet beta, capped" : "The options book is live · testnet"}
           </span>
           <h1>
             Every minute
@@ -37,9 +38,15 @@ export default function Home({ rounds }: { rounds: number | null }) {
             <Link href="/trade" className="rb-btn big">
               Open the book
             </Link>
-            <Link href="/play" className="rb-btn big ghost">
-              Play Climb
-            </Link>
+            {IS_MAINNET ? (
+              <Link href="/risk" className="rb-btn big ghost">
+                Read the risks
+              </Link>
+            ) : (
+              <Link href="/play" className="rb-btn big ghost">
+                Play Climb
+              </Link>
+            )}
           </div>
         </header>
 

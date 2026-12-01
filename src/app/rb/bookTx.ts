@@ -7,7 +7,7 @@
  */
 import { BaseError, ContractFunctionRevertedError, erc20Abi, maxUint256, type Address, type Abi } from "viem";
 import { elysiumWallet, publicClient } from "@/app/wallet";
-import { COLLATERAL } from "@/lib/elysium";
+import { COLLATERAL, IS_MAINNET, CASH } from "@/lib/elysium";
 import { BOOK, assetOf, bookAbi, vaultAbi, toTick, toQty, USDC, type Asset } from "@/lib/book";
 
 const REASONS: Record<string, string> = {
@@ -22,10 +22,18 @@ const REASONS: Record<string, string> = {
   InsufficientLong: "You do not hold that many of this option.",
   Paused: "The book is paused.",
   UnknownSeries: "Unknown series.",
-  TransferFailed: "The tUSDC transfer failed. Check your balance.",
+  TransferFailed: `The ${CASH} transfer failed. Check your balance.`,
   StaleMark: "The vault's price is refreshing. Try again in a few seconds.",
-  Insufficient: "The vault can't do that right now: too small, or more than its idle tUSDC. Try a smaller amount.",
+  Insufficient: `The vault can't do that right now: too small, or more than its idle ${CASH}. Try a smaller amount.`,
+  // book v2 beta limits
+  CapTotalReached: "The book is at its beta limit. Closing trades still work; new money waits until room frees up.",
+  CapSeriesReached: "This series is at its beta limit. Try another strike or expiry.",
+  CapWalletReached: "That would take your wallet past its beta limit. See the limits on /proof.",
+  DepositCapReached: "The vault is at its beta deposit limit.",
 };
+
+/** Where to get the collateral, said once for every "not enough" message. */
+const GET_CASH = IS_MAINNET ? "Bridge USDC to Elysium first." : "Mint test tUSDC first.";
 
 export function explain(err: unknown): string {
   if (err instanceof BaseError) {
@@ -33,7 +41,7 @@ export function explain(err: unknown): string {
     if (revert instanceof ContractFunctionRevertedError) {
       const name = revert.data?.errorName ?? "";
       if (REASONS[name]) return REASONS[name];
-      if (/ERC20InsufficientBalance|transfer amount exceeds balance|insufficient balance/i.test(revert.message)) return "Not enough tUSDC. Mint some test tUSDC first.";
+      if (/ERC20InsufficientBalance|transfer amount exceeds balance|insufficient balance/i.test(revert.message)) return `Not enough ${CASH}. ${GET_CASH}`;
       if (name) return `The book refused: ${name}.`;
     }
     if (/User rejected|denied/i.test(err.message)) return "You cancelled in your wallet.";
@@ -54,15 +62,18 @@ async function run(account: Address, address: Address, abi: Abi, functionName: s
   return hash;
 }
 
-/** Make sure the book may pull `need` tUSDC (6 dp units). One approval covers many trades. */
+/**
+ * Make sure the book may pull `need` (6 dp units). Testnet: one unlimited
+ * approval covers every trade. Mainnet: approve exactly what this trade
+ * needs, so a wallet never leaves an open-ended allowance on a beta contract.
+ */
 async function allow(account: Address, need: bigint) {
   const pc = publicClient();
   const have = await pc.readContract({ address: COLLATERAL, abi: erc20Abi, functionName: "allowance", args: [account, BOOK] });
   if (have >= need) return;
   const bal = await pc.readContract({ address: COLLATERAL, abi: erc20Abi, functionName: "balanceOf", args: [account] });
-  if (bal < need) throw new Error(`You need ${(Number(need) / USDC).toFixed(2)} tUSDC and hold ${(Number(bal) / USDC).toFixed(2)}. Mint test tUSDC first.`);
-  // Test token: approve once for good rather than a popup before every trade.
-  await run(account, COLLATERAL, erc20Abi as Abi, "approve", [BOOK, maxUint256]);
+  if (bal < need) throw new Error(`You need ${(Number(need) / USDC).toFixed(2)} ${CASH} and hold ${(Number(bal) / USDC).toFixed(2)}. ${GET_CASH}`);
+  await run(account, COLLATERAL, erc20Abi as Abi, "approve", [BOOK, IS_MAINNET ? need : maxUint256]);
 }
 
 const fee = (amount: bigint, bps: number) => (amount * BigInt(bps)) / 10_000n + 1n;
@@ -141,20 +152,20 @@ async function runFresh(VAULT: Address, account: Address, functionName: string, 
   return run(account, VAULT, vaultAbi as Abi, functionName, args);
 }
 
-/** Deposit `dollars` tUSDC into `asset`'s vault for shares at NAV. */
+/** Deposit `dollars` into `asset`'s vault for shares at NAV. */
 export async function vaultDeposit(asset: Asset, account: Address, dollars: number, onWait?: () => void) {
   const VAULT = assetOf(asset).vault;
   if (!VAULT) throw new Error("The vault is not live yet.");
   const assets = BigInt(Math.floor(dollars * USDC));
   const pc = publicClient();
   const bal = await pc.readContract({ address: COLLATERAL, abi: erc20Abi, functionName: "balanceOf", args: [account] });
-  if (bal < assets) throw new Error(`You hold ${(Number(bal) / USDC).toFixed(2)} tUSDC. Mint test tUSDC on /trade first.`);
+  if (bal < assets) throw new Error(`You hold ${(Number(bal) / USDC).toFixed(2)} ${CASH}. ${IS_MAINNET ? GET_CASH : "Mint test tUSDC on /trade first."}`);
   const have = await pc.readContract({ address: COLLATERAL, abi: erc20Abi, functionName: "allowance", args: [account, VAULT] });
-  if (have < assets) await run(account, COLLATERAL, erc20Abi as Abi, "approve", [VAULT, maxUint256]);
+  if (have < assets) await run(account, COLLATERAL, erc20Abi as Abi, "approve", [VAULT, IS_MAINNET ? assets : maxUint256]);
   return runFresh(VAULT, account, "deposit", [assets], onWait);
 }
 
-/** Withdraw a fraction (0–1] of your shares in `asset`'s vault, paid in tUSDC at NAV. */
+/** Withdraw a fraction (0–1] of your shares in `asset`'s vault, paid at NAV. */
 export async function vaultWithdraw(asset: Asset, account: Address, fraction: number, onWait?: () => void) {
   const VAULT = assetOf(asset).vault;
   if (!VAULT) throw new Error("The vault is not live yet.");

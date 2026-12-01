@@ -10,13 +10,31 @@
  *   price (premium per option) tUSDC 6 dp, a multiple of TICK ($0.001)
  *   qty                        hundredths of an option (QTY_ONE = 100)
  */
-import { parseAbi, stringToHex } from "viem";
+import { parseAbi, stringToHex, zeroAddress } from "viem";
+import { IS_MAINNET } from "./elysium";
 
-const addr = (v: string | undefined, fallback: string) => ((v ?? "").trim() || fallback) as `0x${string}`;
+/**
+ * An address from env, else the testnet v1 default. On mainnet there are no
+ * defaults: every address must be set, so a mainnet build can never point at
+ * a testnet contract by accident.
+ */
+const addr = (v: string | undefined, testnetDefault: string) =>
+  ((v ?? "").trim() || (IS_MAINNET ? zeroAddress : testnetDefault)) as `0x${string}`;
 
 /** Elysium testnet deployment of 26 Nov 2026 (contracts/deployments/elysium-testnet-book.json). */
 export const BOOK = addr(process.env.NEXT_PUBLIC_BOOK, "0xCB6d85D69c2011D9A0c76496f3fdDCa89bab8616");
+/**
+ * The oracle the book settles from (the book's `oracle()`): on v1 the
+ * KeeperOracle itself; on v2 the PrecompileOracle, which reads the
+ * KeeperOracle until the HyperCore precompile is switched on.
+ */
 export const ORACLE = addr(process.env.NEXT_PUBLIC_BOOK_ORACLE, "0xFdEA1f8729F4b6f365F5D141A96183881eD8405c");
+/** Where the keeper posts prices. v1: the same contract as ORACLE. */
+export const KEEPER_ORACLE = ((process.env.NEXT_PUBLIC_BOOK_KEEPER_ORACLE ?? "").trim() || ORACLE) as `0x${string}`;
+/** Book v2 (the capped beta): a PrecompileOracle in front of the KeeperOracle, caps, guardian, timelock. */
+export const BOOK_V2 = KEEPER_ORACLE.toLowerCase() !== ORACLE.toLowerCase();
+/** v2 only: the timelock that owns the book and vaults (empty on a testnet rehearsal without a Safe). */
+export const TIMELOCK = ((process.env.NEXT_PUBLIC_BOOK_TIMELOCK ?? "").trim() || zeroAddress) as `0x${string}`;
 /** Read-only batcher (contracts/src/book/BookLens.sol), 30 Nov 2026. */
 export const LENS = addr(process.env.NEXT_PUBLIC_BOOK_LENS, "0x5666069b38dAA9393503Dd4473150bAC632A0444");
 /* ------------------------------------------------------------ underlyings */
@@ -43,7 +61,8 @@ export interface AssetSpec {
 
 const vaultAddr = (env: string | undefined, fallback: string) => {
   const v = (env ?? "").trim();
-  return (v === "off" ? null : v || fallback) as `0x${string}` | null;
+  if (v === "off") return null;
+  return (v || (IS_MAINNET ? null : fallback)) as `0x${string}` | null;
 };
 
 export const ASSETS: AssetSpec[] = [
@@ -146,6 +165,61 @@ export const oracleAbi = parseAbi([
   "function settlementPrice(bytes32 underlying, uint64 expiry) view returns (uint128 price, bool ready)",
   "function pending(bytes32 underlying, uint64 expiry) view returns (uint128 price, uint64 postedAt, uint64 finalAt, bool corrected)",
   "error TooEarly()", "error AlreadyPosted()", "error NotOperator()", "error BadPrice()",
+]);
+
+/** Book v2's KeeperOracle: the v1 interface plus the move limit, guardians and disputes. */
+export const keeperV2Abi = parseAbi([
+  "function lastPost(bytes32 underlying) view returns (uint128 price, uint64 at)",
+  "function maxMoveBps() view returns (uint16)",
+  "function isDisputed(bytes32 underlying, uint64 expiry) view returns (bool)",
+  "function owner() view returns (address)",
+  "function operator() view returns (address)",
+  "function CORRECTION_WINDOW() view returns (uint64)",
+  "event PricePosted(bytes32 indexed underlying, uint64 indexed expiry, uint128 price, uint64 finalAt)",
+  "event PriceCorrected(bytes32 indexed underlying, uint64 indexed expiry, uint128 oldPrice, uint128 newPrice)",
+  "event PriceDisputed(bytes32 indexed underlying, uint64 indexed expiry, uint128 price, address guardian)",
+  "event PriceResolved(bytes32 indexed underlying, uint64 indexed expiry, uint128 oldPrice, uint128 newPrice)",
+  "error MoveTooLarge()", "error NotGuardian()", "error WindowClosed()",
+]);
+
+/** Book v2's PrecompileOracle: settles from HyperCore once a price source is accepted. */
+export const precompileOracleAbi = parseAbi([
+  "function capture(bytes32 underlying, uint64 expiry) returns (uint128 price)",
+  "function captured(bytes32 underlying, uint64 expiry) view returns (uint128 price, uint64 coreTimeMs, uint64 capturedAt)",
+  "function source() view returns (address)",
+  "function sourceSince() view returns (uint64)",
+  "function pendingSource() view returns (address)",
+  "function pendingSourceAt() view returns (uint64)",
+  "function captureWindow() view returns (uint64)",
+  "function maxStalenessMs() view returns (uint64)",
+  "function owner() view returns (address)",
+  "event PriceCaptured(bytes32 indexed underlying, uint64 indexed expiry, uint128 price, uint64 coreTimeMs, address caller)",
+  "error TooEarly()", "error NoSource()", "error AlreadyCaptured()", "error WindowMissed()",
+  "error ReadBeforeExpiry()", "error StaleRead()", "error BadPrice()",
+]);
+
+/** Book v2's beta limits and roles, for /proof and the ticket. */
+export const bookV2Abi = parseAbi([
+  "function capTotal() view returns (uint256)",
+  "function capSeries() view returns (uint256)",
+  "function capWallet() view returns (uint256)",
+  "function capExempt(address) view returns (bool)",
+  "function netDeposit(address) view returns (uint256)",
+  "function escrowedUsdc() view returns (uint256)",
+  "function totalLocked() view returns (uint256)",
+  "function guardian() view returns (address)",
+  "function owner() view returns (address)",
+  "function operator() view returns (address)",
+  "function paused() view returns (bool)",
+  "error CapTotalReached()", "error CapSeriesReached()", "error CapWalletReached()", "error Paused()",
+]);
+
+export const timelockAbi = parseAbi([
+  "function admin() view returns (address)",
+  "function delay() view returns (uint256)",
+  "event Queued(bytes32 indexed id, address indexed target, uint256 value, bytes data, uint256 eta)",
+  "event Executed(bytes32 indexed id, address indexed target, uint256 value, bytes data, uint256 eta)",
+  "event Cancelled(bytes32 indexed id)",
 ]);
 
 export const vaultAbi = parseAbi([

@@ -10,19 +10,36 @@
  */
 import { parseAbiItem, type Address, type Log } from "viem";
 import { bookClient, limitedCall, seriesInfos, vaultView } from "./bookRead";
-import { BOOK, ORACLE, ASSETS, assetFromB32, QTY_ONE, USDC, type Asset } from "./book";
+import {
+  BOOK, ORACLE, KEEPER_ORACLE, BOOK_V2, TIMELOCK, ASSETS, assetFromB32, QTY_ONE, USDC, type Asset,
+  bookV2Abi, keeperV2Abi, precompileOracleAbi, timelockAbi,
+} from "./book";
 import { candles, toE8 } from "./hyperliquid";
-import { COLLATERAL } from "./elysium";
+import { COLLATERAL, IS_MAINNET } from "./elysium";
 
-/** Blocks the book and oracle were deployed in (found by binary search on eth_getCode). */
-export const BOOK_DEPLOY_BLOCK = 32_101_712n;
+/**
+ * Block the book and oracle were deployed in (found by binary search on
+ * eth_getCode), and its date. A new deployment sets both in env.
+ */
+export const BOOK_DEPLOY_BLOCK = BigInt((process.env.NEXT_PUBLIC_BOOK_DEPLOY_BLOCK ?? "").trim() || (IS_MAINNET ? "0" : "32101712"));
+const SINCE_DATE = (process.env.NEXT_PUBLIC_BOOK_SINCE ?? "").trim() || "26 Nov 2026";
 const CHUNK = 50_000n;
 
-/** Wallets ROPES runs: the backstop vaults, the keeper and the owner. Kept apart in every count. */
-export const HOUSE: Record<string, string> = {
-  "0xd6b5adf4ee823f5b77917022742f2ca0e239cf01": "owner",
-  "0x1fabaeb15bcdf03f87a2821e46f182a401c9dd60": "keeper",
-};
+/**
+ * Wallets ROPES runs: the backstop vaults, the keeper and the owner. Kept
+ * apart in every count. A new deployment lists its own in
+ * NEXT_PUBLIC_HOUSE_WALLETS="0xaddr:tag,0xaddr:tag".
+ */
+export const HOUSE: Record<string, string> = IS_MAINNET
+  ? {}
+  : {
+      "0xd6b5adf4ee823f5b77917022742f2ca0e239cf01": "owner",
+      "0x1fabaeb15bcdf03f87a2821e46f182a401c9dd60": "keeper",
+    };
+for (const part of (process.env.NEXT_PUBLIC_HOUSE_WALLETS ?? "").split(",")) {
+  const [a, tag] = part.trim().split(":");
+  if (/^0x[0-9a-fA-F]{40}$/.test(a ?? "") && tag) HOUSE[a.toLowerCase()] = tag;
+}
 for (const a of ASSETS) if (a.vault) HOUSE[a.vault.toLowerCase()] = `${a.sym} vault`;
 const isHouse = (a: string) => a.toLowerCase() in HOUSE;
 
@@ -34,13 +51,29 @@ const EV = {
   settled: parseAbiItem("event SeriesSettled(uint256 indexed seriesId, uint128 settlementPrice, uint256 payoffPerOption)"),
   posted: parseAbiItem("event PricePosted(bytes32 indexed underlying, uint64 indexed expiry, uint128 price, uint64 finalAt)"),
   corrected: parseAbiItem("event PriceCorrected(bytes32 indexed underlying, uint64 indexed expiry, uint128 oldPrice, uint128 newPrice)"),
+  // book v2
+  disputed: parseAbiItem("event PriceDisputed(bytes32 indexed underlying, uint64 indexed expiry, uint128 price, address guardian)"),
+  resolved: parseAbiItem("event PriceResolved(bytes32 indexed underlying, uint64 indexed expiry, uint128 oldPrice, uint128 newPrice)"),
+  captured: parseAbiItem("event PriceCaptured(bytes32 indexed underlying, uint64 indexed expiry, uint128 price, uint64 coreTimeMs, address by)"),
+  caps: parseAbiItem("event CapsSet(uint256 capTotal, uint256 capSeries, uint256 capWallet)"),
+  paused: parseAbiItem("event PausedSet(bool paused)"),
   deposit: parseAbiItem("event Deposit(address indexed who, uint256 assets, uint256 shares)"),
   withdraw: parseAbiItem("event Withdraw(address indexed who, uint256 assets, uint256 shares)"),
 };
 
 export interface FillRow { block: number; tx: string; seriesId: number; maker: string; taker: string; takerIsBuy: boolean; px: number; qty: number; fees: number }
 interface SeriesRow { asset: Asset; expiry: number; strike: number; isCall: boolean; tx: string }
-export interface PostRow { asset: Asset; expiry: number; price: number; raw: bigint; tx: string; block: number; corrected: boolean }
+/**
+ * One settlement price. `source`: "keeper" = posted from Hyperliquid's candle
+ * open; "hypercore" = captured onchain from the precompile (v2). `disputed`:
+ * a guardian stopped it; `resolved`: the owner set the final price.
+ */
+export interface PostRow {
+  asset: Asset; expiry: number; price: number; raw: bigint; tx: string; block: number; corrected: boolean;
+  source: "keeper" | "hypercore"; disputed: boolean; resolved: boolean;
+}
+/** An owner or guardian action on the book, for the admin log on /proof. */
+export interface AdminRow { block: number; tx: string; what: string }
 
 const idx = {
   to: BOOK_DEPLOY_BLOCK - 1n,
@@ -49,6 +82,7 @@ const idx = {
   settled: new Map<number, { tx: string; price: number }>(),
   posts: new Map<string, PostRow>(), // asset:expiry
   vaultFlows: new Map<string, { deposited: number; withdrawn: number; first: { block: number; tx: string } | null }>(),
+  admin: [] as AdminRow[],
   at: 0,
 };
 let scanning: Promise<void> | null = null;
@@ -61,7 +95,7 @@ async function scan() {
     const from = idx.to + 1n;
     const to = from + CHUNK - 1n < head ? from + CHUNK - 1n : head;
     const logs = await limitedCall(() =>
-      bookClient.getLogs({ address: [BOOK, ORACLE, ...vaults], events: Object.values(EV), fromBlock: from, toBlock: to }),
+      bookClient.getLogs({ address: [...new Set([BOOK, ORACLE, KEEPER_ORACLE, ...vaults])], events: Object.values(EV), fromBlock: from, toBlock: to }),
     );
     for (const l of logs as (Log & { eventName: string; args: Record<string, unknown> })[]) apply(l, vaults);
     idx.to = to;
@@ -98,7 +132,40 @@ function apply(l: Log & { eventName: string; args: Record<string, unknown> }, va
       break;
     case "PricePosted": {
       const asset = assetFromB32(a.underlying as string);
-      if (asset) idx.posts.set(`${asset}:${a.expiry}`, { asset, expiry: Number(a.expiry), price: Number(a.price as bigint) / 1e8, raw: a.price as bigint, tx, block, corrected: false });
+      if (asset && !idx.posts.has(`${asset}:${a.expiry}`)) {
+        idx.posts.set(`${asset}:${a.expiry}`, { asset, expiry: Number(a.expiry), price: Number(a.price as bigint) / 1e8, raw: a.price as bigint, tx, block, corrected: false, source: "keeper", disputed: false, resolved: false });
+      }
+      break;
+    }
+    case "PriceCaptured": {
+      // A capture is the settlement price; it replaces any fallback post shown for the same expiry.
+      const asset = assetFromB32(a.underlying as string);
+      if (asset) idx.posts.set(`${asset}:${a.expiry}`, { asset, expiry: Number(a.expiry), price: Number(a.price as bigint) / 1e8, raw: a.price as bigint, tx, block, corrected: false, source: "hypercore", disputed: false, resolved: false });
+      break;
+    }
+    case "PriceDisputed": {
+      const asset = assetFromB32(a.underlying as string);
+      const p = asset && idx.posts.get(`${asset}:${a.expiry}`);
+      if (p) p.disputed = true;
+      idx.admin.push({ block, tx, what: `guardian disputed ${asset ?? "?"} ${hhmmZ(Number(a.expiry))}` });
+      break;
+    }
+    case "PriceResolved": {
+      const asset = assetFromB32(a.underlying as string);
+      const p = asset && idx.posts.get(`${asset}:${a.expiry}`);
+      if (p) Object.assign(p, { price: Number(a.newPrice as bigint) / 1e8, raw: a.newPrice as bigint, corrected: p.corrected || a.newPrice !== a.oldPrice, disputed: false, resolved: true, tx });
+      idx.admin.push({ block, tx, what: `owner resolved ${asset ?? "?"} ${hhmmZ(Number(a.expiry))} at ${Number(a.newPrice as bigint) / 1e8}` });
+      break;
+    }
+    case "CapsSet": {
+      if (addr !== BOOK.toLowerCase()) break;
+      const m = (v: unknown) => (v as bigint) === 2n ** 256n - 1n ? "off" : `$${(Number(v as bigint) / USDC).toLocaleString("en-US")}`;
+      idx.admin.push({ block, tx, what: `caps set: total ${m(a.capTotal)} · series ${m(a.capSeries)} · wallet ${m(a.capWallet)}` });
+      break;
+    }
+    case "PausedSet": {
+      if (addr !== BOOK.toLowerCase()) break;
+      idx.admin.push({ block, tx, what: a.paused ? "book paused" : "book unpaused" });
       break;
     }
     case "PriceCorrected": {
@@ -132,7 +199,8 @@ async function fresh() {
 const checks = new Map<string, { hl: number | null; match: boolean | null }>();
 
 async function check(posts: PostRow[]) {
-  const todo = posts.filter((p) => !checks.has(`${p.asset}:${p.expiry}`) || checks.get(`${p.asset}:${p.expiry}`)!.hl === null);
+  // Captured prices are Hyperliquid's oracle price read onchain, not a candle open: shown, not matched.
+  const todo = posts.filter((p) => p.source === "keeper" && (!checks.has(`${p.asset}:${p.expiry}`) || checks.get(`${p.asset}:${p.expiry}`)!.hl === null));
   const byAsset = new Map<Asset, PostRow[]>();
   for (const p of todo) byAsset.set(p.asset, [...(byAsset.get(p.asset) ?? []), p]);
   for (const [asset, list] of byAsset) {
@@ -148,7 +216,8 @@ async function check(posts: PostRow[]) {
     const open = new Map(cs.map((c) => [c.t, c.o]));
     for (const p of list) {
       const o = open.get(p.expiry * 1000);
-      checks.set(`${p.asset}:${p.expiry}`, o === undefined ? { hl: null, match: null } : { hl: Number(o), match: toE8(o) === p.raw });
+      // A disputed price is not final yet: show the candle, judge it once resolved.
+      checks.set(`${p.asset}:${p.expiry}`, o === undefined ? { hl: null, match: null } : { hl: Number(o), match: p.disputed ? null : toE8(o) === p.raw });
     }
   }
 }
@@ -173,6 +242,67 @@ export interface Proof {
   vaults: { asset: Asset; address: string; nav: number; deposited: number; withdrawn: number; pnl: number; sharePrice: number; seededTx: string | null }[];
   recent: (FillRow & { series: string; makerTag: string | null; takerTag: string | null })[];
   house: Record<string, string>;
+  /** Book v2 only: the beta's limits and who holds which power, read live. */
+  limits: Limits | null;
+  admin: AdminRow[];
+}
+
+export interface Limits {
+  paused: boolean;
+  caps: { total: number | null; series: number | null; wallet: number | null }; // null = off
+  used: number; // escrow + collateral in the book now, the number capTotal limits
+  owner: string;
+  guardian: string;
+  timelock: { address: string; admin: string; delayH: number } | null;
+  keeper: { address: string; owner: string; operator: string; maxMovePct: number; windowMin: number };
+  source: { address: string; owner: string; live: boolean; since: number; pending: string | null; pendingAt: number };
+}
+
+const MAX = 2n ** 256n - 1n;
+const hhmmZ = (s: number) => new Date(s * 1000).toISOString().slice(5, 16).replace("T", " ");
+const ZERO = /^0x0{40}$/i;
+
+async function limits(): Promise<Limits | null> {
+  if (!BOOK_V2) return null;
+  const r = <T,>(fn: () => Promise<T>) => limitedCall(fn);
+  const b = (functionName: "capTotal" | "capSeries" | "capWallet" | "escrowedUsdc" | "totalLocked") =>
+    r(() => bookClient.readContract({ address: BOOK, abi: bookV2Abi, functionName }));
+  const [capTotal, capSeries, capWallet, escrowed, locked, paused, owner, guardian] = await Promise.all([
+    b("capTotal"), b("capSeries"), b("capWallet"), b("escrowedUsdc"), b("totalLocked"),
+    r(() => bookClient.readContract({ address: BOOK, abi: bookV2Abi, functionName: "paused" })),
+    r(() => bookClient.readContract({ address: BOOK, abi: bookV2Abi, functionName: "owner" })),
+    r(() => bookClient.readContract({ address: BOOK, abi: bookV2Abi, functionName: "guardian" })),
+  ]);
+  const [kOwner, kOp, kMove, kWin, src, since, pend, pendAt, sOwner] = await Promise.all([
+    r(() => bookClient.readContract({ address: KEEPER_ORACLE, abi: keeperV2Abi, functionName: "owner" })),
+    r(() => bookClient.readContract({ address: KEEPER_ORACLE, abi: keeperV2Abi, functionName: "operator" })),
+    r(() => bookClient.readContract({ address: KEEPER_ORACLE, abi: keeperV2Abi, functionName: "maxMoveBps" })),
+    r(() => bookClient.readContract({ address: KEEPER_ORACLE, abi: keeperV2Abi, functionName: "CORRECTION_WINDOW" })),
+    r(() => bookClient.readContract({ address: ORACLE, abi: precompileOracleAbi, functionName: "source" })),
+    r(() => bookClient.readContract({ address: ORACLE, abi: precompileOracleAbi, functionName: "sourceSince" })),
+    r(() => bookClient.readContract({ address: ORACLE, abi: precompileOracleAbi, functionName: "pendingSource" })),
+    r(() => bookClient.readContract({ address: ORACLE, abi: precompileOracleAbi, functionName: "pendingSourceAt" })),
+    r(() => bookClient.readContract({ address: ORACLE, abi: precompileOracleAbi, functionName: "owner" })),
+  ]);
+  let timelock: Limits["timelock"] = null;
+  if (!ZERO.test(TIMELOCK)) {
+    const [admin, delay] = await Promise.all([
+      r(() => bookClient.readContract({ address: TIMELOCK, abi: timelockAbi, functionName: "admin" })),
+      r(() => bookClient.readContract({ address: TIMELOCK, abi: timelockAbi, functionName: "delay" })),
+    ]);
+    timelock = { address: TIMELOCK, admin, delayH: Number(delay) / 3600 };
+  }
+  const cap = (v: bigint) => (v === MAX ? null : Number(v) / USDC);
+  return {
+    paused,
+    caps: { total: cap(capTotal), series: cap(capSeries), wallet: cap(capWallet) },
+    used: Number(escrowed + locked) / USDC,
+    owner,
+    guardian,
+    timelock,
+    keeper: { address: KEEPER_ORACLE, owner: kOwner, operator: kOp, maxMovePct: Number(kMove) / 100, windowMin: Number(kWin) / 60 },
+    source: { address: ORACLE, owner: sOwner, live: !ZERO.test(src), since: Number(since), pending: ZERO.test(pend) ? null : pend, pendingAt: Number(pendAt) },
+  };
 }
 
 let cache: { at: number; p: Proof } | null = null;
@@ -237,7 +367,7 @@ async function build(): Promise<Proof> {
   const p: Proof = {
     at: Date.now(),
     block: Number(idx.to),
-    since: { block: Number(BOOK_DEPLOY_BLOCK), date: "26 Nov 2026" },
+    since: { block: Number(BOOK_DEPLOY_BLOCK), date: SINCE_DATE },
     volume,
     fees,
     fills: fills.length,
@@ -252,6 +382,11 @@ async function build(): Promise<Proof> {
     vaults,
     recent,
     house: HOUSE,
+    limits: await limits().catch((e) => {
+      console.warn("[proof] limits:", (e as Error).message);
+      return null;
+    }),
+    admin: idx.admin.slice(-20).reverse(),
   };
   cache = { at: Date.now(), p };
   return p;

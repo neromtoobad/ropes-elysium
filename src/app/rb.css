@@ -478,3 +478,12 @@ body:has(.rb)::after { display: none; }
   .rb-proof .role-m { display: block; white-space: normal; font-size: 12px; line-height: 1.45; margin-top: 4px; }
   .rb-proof table.contracts td:first-child { white-space: normal; }
 }
+
+/* ---------- risks + mainnet beta ---------- */
+.rb-proof ol.risks { margin: 0; padding: 8px 22px 18px 44px; display: grid; gap: 18px; }
+.rb-proof ol.risks li { padding-left: 4px; }
+.rb-proof ol.risks li::marker { font: 500 13px var(--font-mono); color: var(--rb-faint, #8a86a6); }
+.rb-proof ol.risks b { display: block; font-size: 16px; margin-bottom: 4px; }
+.rb-proof ol.risks p { margin: 0; line-height: 1.55; max-width: 760px; }
+.rbar .rbar-net.beta { text-decoration: none; color: var(--rb-gold, #f5c451); border-color: currentColor; }
+.rb-foot .beta-note a { color: inherit; text-decoration: underline dotted; }

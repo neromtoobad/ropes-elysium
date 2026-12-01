@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { IS_MAINNET } from "@/lib/elysium";
 
 /** A live price from /api/price (Hyperliquid mark + realised volatility). Polls every 3 s; HYPE unless told otherwise. */
 export interface Price {
@@ -44,25 +45,39 @@ export function useNow() {
   return now;
 }
 
-/** The sections that sit in the bar on a wide screen. */
-const PRIMARY = [
-  { href: "/trade", label: "Trade" },
-  { href: "/vault", label: "Vault" },
-  { href: "/play", label: "Climb" },
-  { href: "/leaders", label: "Leaders" },
-  { href: "/proof", label: "Proof" },
-  { href: "/docs/overview", label: "Docs", match: "/docs" },
-  { href: "/token", label: "$ROPES" },
-];
+/**
+ * The sections that sit in the bar on a wide screen. The mainnet beta is the
+ * book alone: Climb and its wallet stay on testnet (middleware redirects them).
+ */
+const PRIMARY: { href: string; label: string; match?: string }[] = IS_MAINNET
+  ? [
+      { href: "/trade", label: "Trade" },
+      { href: "/vault", label: "Vault" },
+      { href: "/proof", label: "Proof" },
+      { href: "/risk", label: "Risks" },
+      { href: "/docs/overview", label: "Docs", match: "/docs" },
+    ]
+  : [
+      { href: "/trade", label: "Trade" },
+      { href: "/vault", label: "Vault" },
+      { href: "/play", label: "Climb" },
+      { href: "/leaders", label: "Leaders" },
+      { href: "/proof", label: "Proof" },
+      { href: "/docs/overview", label: "Docs", match: "/docs" },
+      { href: "/token", label: "$ROPES" },
+    ];
 
 /** Every section, for the one menu panel on smaller screens. */
-const ALL = [
-  { href: "/", label: "Home" },
-  ...PRIMARY,
-  { href: "/wallet", label: "Wallet" },
-  { href: "/learn", label: "Learn" },
-  { href: "/feedback", label: "Feedback" },
-];
+const ALL = IS_MAINNET
+  ? [{ href: "/", label: "Home" }, ...PRIMARY, { href: "/feedback", label: "Feedback" }, { href: "https://playropes.xyz", label: "Testnet" }]
+  : [
+      { href: "/", label: "Home" },
+      ...PRIMARY,
+      { href: "/risk", label: "Risks" },
+      { href: "/wallet", label: "Wallet" },
+      { href: "/learn", label: "Learn" },
+      { href: "/feedback", label: "Feedback" },
+    ];
 
 function isOn(path: string, l: { href: string; match?: string }) {
   const m = l.match ?? l.href;
@@ -100,7 +115,13 @@ export function SiteBar({ tight, inset, price: given, extra }: { tight?: boolean
         <img src="/knot.webp" alt="" />
         ROPES
       </Link>
-      <span className="rb-pill sm rbar-net">testnet</span>
+      {IS_MAINNET ? (
+        <Link href="/risk" className="rb-pill sm rbar-net beta" title="Real USDC, capped. Read the risks.">
+          beta
+        </Link>
+      ) : (
+        <span className="rb-pill sm rbar-net">testnet</span>
+      )}
       <div className="rb-links">
         {PRIMARY.map((l) => (
           <Link key={l.href} href={l.href} className={isOn(path, l) ? "on" : undefined} aria-current={isOn(path, l) ? "page" : undefined}>
@@ -114,9 +135,15 @@ export function SiteBar({ tight, inset, price: given, extra }: { tight?: boolean
           {price?.asset ?? "HYPE"} {price ? "$" + (price.price >= 1000 ? Math.round(price.price).toLocaleString("en-US") : price.price.toFixed(2)) : "…"}
         </span>
         {extra}
-        <Link href="/wallet" className="rb-btn">
-          Wallet
-        </Link>
+        {IS_MAINNET ? (
+          <Link href="/trade" className="rb-btn">
+            Trade
+          </Link>
+        ) : (
+          <Link href="/wallet" className="rb-btn">
+            Wallet
+          </Link>
+        )}
         <button className="rbar-menu" aria-label={open ? "Close menu" : "Open menu"} aria-expanded={open} aria-controls="site-menu" onClick={() => setOpen((o) => !o)}>
           <span className={"rbar-burger" + (open ? " x" : "")} aria-hidden>
             <i />
@@ -152,6 +179,12 @@ export function Footer() {
     <footer className="rb-foot">
       <span>
         <b>playropes.xyz</b> &nbsp;·&nbsp; @PlayRopes &nbsp;·&nbsp; We never DM first
+        {IS_MAINNET && (
+          <span className="beta-note">
+            {" "}
+            &nbsp;·&nbsp; Beta: real USDC, capped, not yet audited. <Link href="/risk">Read the risks</Link>
+          </span>
+        )}
       </span>
       <span className="builton">
         built on {/* eslint-disable-next-line @next/next/no-img-element */}

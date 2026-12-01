@@ -17,6 +17,15 @@ import { processPayouts, processWithdrawals } from "../lib/payments";
 import { startHealthServer } from "./health";
 import { refreshSigma } from "../lib/market";
 import { bookTick } from "./book";
+import { IS_MAINNET, CHAIN_ID } from "../lib/elysium";
+import { publicClient } from "../lib/chain";
+
+/**
+ * Climb (the one-minute game) runs only on testnet: its stakes sit in one
+ * pooled house wallet, which is not how real money should be held. On
+ * mainnet, or with CLIMB=0, the executor is the book's keeper and nothing else.
+ */
+const CLIMB = !IS_MAINNET && process.env.CLIMB !== "0";
 
 const TICK_MS = 1000;
 const log = (...a: unknown[]) => console.log(new Date().toISOString().slice(11, 19), ...a);
@@ -69,13 +78,18 @@ function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
 }
 
 async function preflight() {
+  // A mainnet build pointed at a testnet RPC (or the reverse) would sign for the wrong chain.
+  const chainId = await publicClient.getChainId();
+  if (chainId !== CHAIN_ID) throw new Error(`RPC is chain ${chainId}, this build is for ${CHAIN_ID}`);
   const gas = await houseGas();
-  const collateral = await houseCollateral();
-  log(`house ${HOUSE}`);
-  log(`gas ${(Number(gas) / 1e18).toFixed(6)} HYPE   collateral ${fmtUsd(collateral)} tUSDC`);
+  log(`house ${HOUSE} on chain ${chainId}${CLIMB ? "" : " (book keeper only)"}`);
+  log(`gas ${(Number(gas) / 1e18).toFixed(6)} HYPE`);
   // An underfunded executor does not stop — it sends orders that revert and
   // pays gas on every cycle, silently. Refuse to start instead.
-  if (gas === 0n) throw new Error("no testnet HYPE for gas");
+  if (gas === 0n) throw new Error("no HYPE for gas");
+  if (!CLIMB) return;
+  const collateral = await houseCollateral();
+  log(`collateral ${fmtUsd(collateral)} tUSDC`);
   if (collateral === 0n) throw new Error("no tUSDC collateral");
 }
 
@@ -95,6 +109,10 @@ async function isIdle(): Promise<boolean> {
 }
 
 async function tick() {
+  if (!CLIMB) {
+    await bookTick(false);
+    return;
+  }
   const idle = await isIdle();
   if (idle !== idleLogged) {
     log(idle ? "idle — nobody seated, nobody watching: pausing new rounds" : "someone is here — rounds resume at the top of the minute");
