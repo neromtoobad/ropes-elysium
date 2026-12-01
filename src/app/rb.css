@@ -465,3 +465,16 @@ body:has(.rb)::after { display: none; }
   .rb-ask .leg { grid-template-columns: 44px minmax(0, 1fr) auto; }
   .rb-ask .leg .ld { grid-column: 1 / -1; }
 }
+
+/* ---------- proof (book record) ---------- */
+.rb-proof .lede > p { max-width: 760px; }
+.rb-proof .stats { margin-top: 0; }
+.rb-proof .st b.rb-up { color: var(--rb-up); }
+.rb-proof td.role { white-space: normal; font-size: 12px; line-height: 1.45; }
+.rb-proof .box { overflow-x: auto; }
+.rb-proof .role-m { display: none; }
+@media (max-width: 640px) {
+  .rb-proof table.contracts .role { display: none; }
+  .rb-proof .role-m { display: block; white-space: normal; font-size: 12px; line-height: 1.45; margin-top: 4px; }
+  .rb-proof table.contracts td:first-child { white-space: normal; }
+}

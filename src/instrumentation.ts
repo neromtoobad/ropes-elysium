@@ -4,5 +4,8 @@ export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs") {
     const { getTransparency } = await import("./lib/transparency");
     getTransparency().catch(() => {});
+    // The book's proof page scans every log since deploy on first read (~35 s): start it now.
+    const { getProof } = await import("./lib/proof");
+    getProof().catch(() => {});
   }
 }

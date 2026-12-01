@@ -8,6 +8,15 @@ export type PatchNote = { date: string; title: string; items: string[] };
 export const PATCH_NOTES: PatchNote[] = [
   {
     date: "2026-12-01",
+    title: "Proof page for the options book",
+    items: [
+      "New /proof page: premium traded, fills, open interest, wallets that traded, and each vault's value, deposits and profit or loss, all read from Elysium logs and contract state.",
+      "Every settlement price is checked against the open of Hyperliquid's 1-minute candle at expiry and marked exact or not. Every row links to its transaction.",
+      "It shows whether the book is fully backed: the tUSDC it holds against the most it could owe. Wallets ROPES runs (vaults, keeper, owner) are counted apart, so outside volume is shown on its own.",
+    ],
+  },
+  {
+    date: "2026-12-01",
     title: "Ask the book",
     items: [
       "Describe a view on /trade in plain words (\"ETH makes a big move either way this hour\") and Claude builds the trade on the live book: a call, a put, a straddle, a written option, or a spread.",

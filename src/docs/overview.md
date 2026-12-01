@@ -29,6 +29,7 @@ On Elysium testnet (chain 99801), at [playropes.xyz](https://playropes.xyz):
 
 - **Nov 30, 2026**: the order book went live on testnet, with 5-minute, 15-minute, 1-hour and 1-day HYPE series and the backstop vault quoting.
 - **Dec 1, 2026**: BTC and ETH options joined the book, each with its own backstop vault.
+- **Dec 1, 2026**: /proof: the options book's public record, read from the chain. Every settlement is checked against Hyperliquid's candle and every row links to its transaction.
 - **Dec 1, 2026**: Ask the book: describe a view on /trade and Claude builds the trade from the live chain, with every number on the card computed in code. You load each leg into the ticket and sign it.
 - **About Dec 7**: expiries settle from the HyperCore oracle through the Elysium precompile, so no keeper sits in the price path.
 - **After an outside audit**: mainnet with real USDC, with caps at first.

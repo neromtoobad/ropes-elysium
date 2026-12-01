@@ -643,3 +643,15 @@ export async function vaultWallet(asset: Asset, wallet: Address): Promise<VaultW
 async function collateralAddress(): Promise<Address> {
   return COLLATERAL;
 }
+
+/* ------------------------------------------------------------ for the proof page */
+
+/** The shared RPC client and limiter, so other readers stay under the public RPC's rate limit. */
+export const bookClient = client;
+export const limitedCall = limited;
+
+/** Terms and live state (supply, settlement) of these series, read through the lens. */
+export async function seriesInfos(ids: number[], maxAgeMs = 15_000): Promise<SeriesInfo[]> {
+  await loadSeries(ids, maxAgeMs);
+  return ids.filter((id) => terms.has(id)).map((id) => info(id));
+}

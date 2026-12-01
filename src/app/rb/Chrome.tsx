@@ -50,7 +50,7 @@ const PRIMARY = [
   { href: "/vault", label: "Vault" },
   { href: "/play", label: "Climb" },
   { href: "/leaders", label: "Leaders" },
-  { href: "/transparency", label: "Proof" },
+  { href: "/proof", label: "Proof" },
   { href: "/docs/overview", label: "Docs", match: "/docs" },
   { href: "/token", label: "$ROPES" },
 ];
