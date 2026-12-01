@@ -13,6 +13,9 @@ export const PATCH_NOTES: PatchNote[] = [
       "New /proof page: premium traded, fills, open interest, wallets that traded, and each vault's value, deposits and profit or loss, all read from Elysium logs and contract state.",
       "Every settlement price is checked against the open of Hyperliquid's 1-minute candle at expiry and marked exact or not. Every row links to its transaction.",
       "It shows whether the book is fully backed: the tUSDC it holds against the most it could owe. Wallets ROPES runs (vaults, keeper, owner) are counted apart, so outside volume is shown on its own.",
+      "Every options contract (book, oracle, the three vaults, lens) is now verified on the Elysium explorer, so anyone can read the code that holds the money.",
+      "Test report published: 90 tests, including an invariant run of 7,680 random calls that checks the book holds exactly what it owes after every call.",
+      "Settlement that reads Hyperliquid's price inside the contract, with no keeper in the price path, is written and tested. It deploys when Elysium's read precompile goes live.",
     ],
   },
   {

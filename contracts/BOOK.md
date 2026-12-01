@@ -1,5 +1,10 @@
 # ROPES options book (v1, testnet)
 
+Every deployed contract is verified on the Elysium explorer. Tests and results:
+[TEST-REPORT.md](TEST-REPORT.md). Settlement from Hyperliquid's price inside the
+contract, ready for Elysium's read precompile: [PRECOMPILE.md](PRECOMPILE.md).
+Live record of fills, vaults and every settlement: https://playropes.xyz/proof
+
 Fully collateralised European options on Hyperliquid assets, traded on an
 onchain limit order book on Elysium. Lists HYPE, BTC and ETH (BTC and ETH
 added 1 Dec 2026 with `setUnderlying`; each has its own BackstopVault, since a

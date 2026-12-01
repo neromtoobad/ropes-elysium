@@ -19,6 +19,8 @@ const tx = (h: string) => `${EXPLORER}/tx/${h}`;
 const addr = (a: string) => `${EXPLORER}/address/${a}`;
 const hhmm = (s: number) => new Date(s * 1000).toISOString().slice(5, 16).replace("T", " ");
 
+const GH = "https://github.com/neromtoobad/ropes-elysium";
+
 const CONTRACTS = [
   { name: "OptionsBook", a: BOOK, role: "The order book: series, orders, collateral, settlement, redemption." },
   { name: "KeeperOracle", a: ORACLE, role: "Settlement prices: one post per expiry, final after a 10-minute correction window." },
@@ -256,8 +258,8 @@ export default function Proof() {
 
         <section className="rb-panel box">
           <div className="hd">
-            <span className="rb-kicker">contracts</span>
-            <a className="rb-mono rb-cy" href="https://github.com/neromtoobad/ropes-elysium/blob/main/contracts/BOOK.md" target="_blank" rel="noreferrer">
+            <span className="rb-kicker">contracts · all verified</span>
+            <a className="rb-mono rb-cy" href={`${GH}/blob/main/contracts/BOOK.md`} target="_blank" rel="noreferrer">
               how the book works →
             </a>
           </div>
@@ -287,8 +289,19 @@ export default function Proof() {
             </tbody>
           </table>
           <p className="pad rb-mono rb-faint">
-            Source: <a className="rb-cy" href="https://github.com/neromtoobad/ropes-elysium/tree/main/contracts/src/book" target="_blank" rel="noreferrer">contracts/src/book</a>{" "}
-            on GitHub. The one-minute Climb game has its own record on{" "}
+            Every contract above is verified on the Elysium explorer from{" "}
+            <a className="rb-cy" href={`${GH}/tree/main/contracts/src/book`} target="_blank" rel="noreferrer">
+              contracts/src/book
+            </a>
+            . 90 tests pass, including an invariant run of 7,680 random calls that checks the book holds exactly what it owes after every one:{" "}
+            <a className="rb-cy" href={`${GH}/blob/main/contracts/TEST-REPORT.md`} target="_blank" rel="noreferrer">
+              test report
+            </a>
+            . Settlement that reads Hyperliquid inside the contract is written and tested, ready for Elysium&apos;s precompile:{" "}
+            <a className="rb-cy" href={`${GH}/blob/main/contracts/PRECOMPILE.md`} target="_blank" rel="noreferrer">
+              the plan
+            </a>
+            . The one-minute Climb game has its own record on{" "}
             <Link className="rb-cy" href="/transparency">
               /transparency
             </Link>
