@@ -67,13 +67,17 @@ export interface ChainRead {
 interface Side { seriesId: number | null; bid: number | null; bidQty: number | null; ask: number | null; askQty: number | null; model: number }
 
 /** The nearest expiry of `kind` with over a minute left, with every strike: live bids and asks where listed, the model everywhere. */
-export async function readChain(asset: Asset, kind: Kind): Promise<ChainRead> {
+export async function readChain(asset: Asset, kind: Kind, want?: number): Promise<ChainRead> {
   beat(asset, kind);
   const [mk, first] = await Promise.all([market(asset), chainView(asset)]);
   const now = Math.floor(Date.now() / 1000);
-  const listedExp = first.expiries.find((e) => aligned(kind, e.expiry) && e.expiry - now > 60)?.expiry ?? null;
+  // `want` pins the expiry an earlier read in the same answer used, so the card is priced on the expiry the model read.
+  const pinned = want && want - now > 60 && aligned(kind, want) ? want : null;
+  const listedExp = pinned
+    ? (first.expiries.some((e) => e.expiry === pinned) ? pinned : null)
+    : (first.expiries.find((e) => aligned(kind, e.expiry) && e.expiry - now > 60)?.expiry ?? null);
   const v = listedExp && listedExp !== first.expiry ? await chainView(asset, listedExp) : first;
-  const expiry = listedExp ?? targetExpiries(kind, now).find((e) => e - now > 60) ?? targetExpiries(kind, now)[0];
+  const expiry = pinned ?? listedExp ?? targetExpiries(kind, now).find((e) => e - now > 60) ?? targetExpiries(kind, now)[0];
   const minutes = Math.max(expiry - now, 1) / 60;
   const series: SeriesQuote[] = listedExp ? v.series : [];
   const strikes = series.length ? [...new Set(series.map((s) => s.strike))] : strikeGrid(kind, mk.spot, asset);
@@ -121,8 +125,8 @@ export interface Proposal {
 interface LegIn { strike: number; type: "call" | "put"; side: "buy" | "sell"; qty: number }
 
 /** Price a strategy on the live book: each leg at the ask (buy) or bid (sell), or a limit at the model price where nobody quotes. */
-export async function priceStrategy(input: { asset: Asset; kind: Kind; name: string; view: string; legs: LegIn[] }): Promise<Proposal> {
-  const c = await readChain(input.asset, input.kind);
+export async function priceStrategy(input: { asset: Asset; kind: Kind; name: string; view: string; legs: LegIn[] }, want?: number): Promise<Proposal> {
+  const c = await readChain(input.asset, input.kind, want);
   if (!input.legs.length || input.legs.length > 4) throw new Error("Use 1 to 4 legs.");
   const legs: Leg[] = input.legs.map((l) => {
     const row = c.rows.find((r) => Math.abs(r.strike - l.strike) < 1e-6);
@@ -239,6 +243,8 @@ export function stepLabel(name: string, input: Record<string, unknown>): string 
 
 export interface ToolCtx {
   wallet: Address | null;
+  /** Expiry each read_chain used, by "asset:kind", so pricing in the same answer stays on it. */
+  expiries: Map<string, number>;
   onProposal: (p: Proposal) => void;
 }
 
@@ -262,7 +268,8 @@ export async function runTool(name: string, raw: unknown, ctx: ToolCtx): Promise
   }
 
   if (name === "read_chain") {
-    const c = await readChain(asset, kind);
+    const c = await readChain(asset, kind, ctx.expiries.get(`${asset}:${kind}`));
+    ctx.expiries.set(`${asset}:${kind}`, c.expiry);
     const side = (s: Side) => ({ bid: s.bid, bid_qty: s.bidQty, ask: s.ask, ask_qty: s.askQty, model: r(s.model, 4) });
     const out = {
       asset,
@@ -280,7 +287,8 @@ export async function runTool(name: string, raw: unknown, ctx: ToolCtx): Promise
   }
 
   if (name === "price_strategy") {
-    const p = await priceStrategy({ asset, kind, name: String(input.name ?? ""), view: String(input.view ?? ""), legs: (input.legs ?? []) as LegIn[] });
+    const p = await priceStrategy({ asset, kind, name: String(input.name ?? ""), view: String(input.view ?? ""), legs: (input.legs ?? []) as LegIn[] }, ctx.expiries.get(`${asset}:${kind}`));
+    ctx.expiries.set(`${asset}:${kind}`, p.expiry);
     ctx.onProposal(p);
     const m = p.math;
     const out = {

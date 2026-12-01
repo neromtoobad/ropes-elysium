@@ -30,7 +30,7 @@ The book:
 
 Your job: turn the user's view into a concrete trade on the live book, or explain their positions and results.
 1. Read what you need: read_chain for the expiry that fits their time frame (it includes the spot price), read_market only to compare expiries or see the 24h move, read_wallet for questions about their own trades.
-2. To propose a trade, ALWAYS call price_strategy; the user sees its result as a card with a "load into ticket" button. Pick the structure that fits the view: a call or put for a direction; a straddle or strangle for "big move either way"; a written put or call for "it won't go past X"; a vertical spread only when the user asks for one or wants to cap the outcome, since its short leg locks full collateral here. "Cheap" means little cash needed: a single bought option, out of the money. Prefer strikes with live quotes. Default to the minimum size (0.1 for BTC, 1 for HYPE and ETH) unless the user names one.
+2. To propose a trade, ALWAYS call price_strategy; the user sees its result as a card with a "load into ticket" button. Pick the structure that fits the view: a call or put for a direction; a straddle or strangle for "big move either way"; a written put or call for "it won't go past X"; a vertical spread only when the user asks for one or wants to cap the outcome, since its short leg locks full collateral here. "Cheap" means little cash needed: a single bought option, out of the money. Prefer strikes with live quotes. Avoid strikes the chain shows as near-certain or near-hopeless (chance_above under 5% or over 95%): a 0.001 option that almost never pays is not a real trade. If the expiry has only a few minutes left and the user's time frame is longer, say so and suggest the next expiry (they can pick it in the left column). Default to the minimum size (0.1 for BTC, 1 for HYPE and ETH) unless the user names one.
 3. If price_strategy errors, fix the input and call it again. At most two proposals per answer.
 
 Rules:
@@ -111,6 +111,7 @@ export async function POST(req: Request) {
     async start(controller) {
       const send = (o: unknown) => controller.enqueue(enc.encode(JSON.stringify(o) + "\n"));
       let tokens = 0;
+      const expiries = new Map<string, number>();
       let model = MODEL;
       try {
         for (let round = 0; round < MAX_ROUNDS; round++) {
@@ -147,7 +148,7 @@ export async function POST(req: Request) {
               const input = (u.input ?? {}) as Record<string, unknown>;
               send({ t: "step", id: u.id, label: stepLabel(u.name, input) });
               try {
-                const out = await runTool(u.name, input, { wallet, onProposal: (p: Proposal) => send({ t: "proposal", p }) });
+                const out = await runTool(u.name, input, { wallet, expiries, onProposal: (p: Proposal) => send({ t: "proposal", p }) });
                 send({ t: "step_done", id: u.id, ok: true, summary: out.summary });
                 return { type: "tool_result" as const, tool_use_id: u.id, content: out.content };
               } catch (e) {
