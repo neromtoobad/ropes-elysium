@@ -40,8 +40,10 @@ each. Until then the book is traders' own orders.
    FEE_RECIPIENT=YOU ADMIN=YOU GUARDIANS=YOU \
    forge script contracts/script/DeployBookV2.s.sol \
      --rpc-url https://rpc.elysium.kinetiq.xyz \
-     --account ropes-admin --sender YOU --broadcast
+     --account ropes-admin --sender YOU --broadcast --with-gas-price 600000000
    ```
+   `--with-gas-price` (0.6 gwei, just above the ~0.5 gwei base fee) makes forge
+   want ~0.0122 HYPE up front instead of ~0.021; it is charged ~0.010.
    It prints 8 addresses and saves them to
    `broadcast/DeployBookV2.s.sol/99901/run-latest.json`.
 4. **Switch Railway** (web + executor), from the printed addresses:
