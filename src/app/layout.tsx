@@ -1,11 +1,16 @@
 import type { Metadata, Viewport } from "next";
-import { DM_Sans, Geist_Mono } from "next/font/google";
+import { Inter, Inter_Tight, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import "./rb.css";
 import InviteCatcher from "./InviteCatcher";
 
-/** The rebrand pair (Dec 2026): DM Sans for UI and headings, Geist Mono for prices, labels and kickers. */
-const sans = DM_Sans({ subsets: ["latin"], weight: ["400", "500", "600"], variable: "--font-sans", display: "swap" });
+/**
+ * Type (Dec 2026, v3): Inter for text and UI, Inter Tight for headings (light
+ * weights, tight tracking), Geist Mono for prices and addresses. All three are
+ * open-licence variable fonts, so any weight works.
+ */
+const sans = Inter({ subsets: ["latin"], variable: "--font-sans", display: "swap" });
+const tight = Inter_Tight({ subsets: ["latin"], variable: "--font-tight", display: "swap" });
 const mono = Geist_Mono({ subsets: ["latin"], weight: ["400", "500"], variable: "--font-mono", display: "swap" });
 
 export const metadata: Metadata = {
@@ -30,12 +35,12 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#04181c",
+  themeColor: "#0a0f11",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${sans.variable} ${mono.variable}`}>
+    <html lang="en" className={`${sans.variable} ${tight.variable} ${mono.variable}`}>
       <body>
         {children}
         <InviteCatcher />

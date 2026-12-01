@@ -13,7 +13,7 @@ import { encodeFunctionData, parseAbiItem, type Address } from "viem";
 import { Nav, Footer } from "../rb/Chrome";
 import { useAccount, connect, elysiumWallet, publicClient } from "@/app/wallet";
 import { explain } from "../rb/bookTx";
-import { BOOK, TIMELOCK, bookAbi, bookAdminAbi, timelockAbi, assetOf, type Asset } from "@/lib/book";
+import { BOOK, TIMELOCK, bookAbi, bookAdminAbi, timelockAbi, assetOf, isAsset, type Asset } from "@/lib/book";
 import { EXPLORER } from "@/lib/elysium";
 
 const QUEUED = parseAbiItem("event Queued(bytes32 indexed id, address indexed target, uint256 value, bytes data, uint256 eta)");
@@ -37,7 +37,8 @@ const listing = (sym: Asset): Action => ({
   done: () => publicClient().readContract({ address: BOOK, abi: bookAbi, functionName: "underlyingAllowed", args: [assetOf(sym).b32] }),
 });
 
-const ACTIONS: Action[] = [listing("100KNTQ")];
+/** Only markets this network's site knows (100KNTQ is mainnet only). */
+const ACTIONS: Action[] = (["100KNTQ"] as Asset[]).filter((s) => isAsset(s)).map(listing);
 
 type State =
   | { kind: "loading" }

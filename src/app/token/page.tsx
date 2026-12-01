@@ -33,7 +33,7 @@ const CHECKS = [
   ["Team vesting onchain", "12 months locked, then 24 monthly releases, in a public contract."],
   ["Buybacks are public", "Every week's revenue, buy and burn, with transactions, on /transparency."],
   ["No insider deals", "No presale, no private round, no OTC sales, no hidden loans."],
-  ["Audit before real money", "The book reaches mainnet only after an outside audit."],
+  ["Capped until audited", "The book runs on mainnet as a capped beta: $500 a wallet, $10,000 in the whole book, until an outside audit."],
 ];
 
 function Donut() {
@@ -136,7 +136,7 @@ export default function Token() {
           ))}
         </section>
         <p className="note rb-mono rb-faint">
-          Revenue is book fees, 20% of the backstop vault&apos;s profit, Climb fees and the launch pool&apos;s 1% swap fee. Before mainnet, only the pool fee is real revenue. Every buy and burn will be listed on <Link href="/transparency" className="rb-cy">/transparency</Link>.
+          Revenue is book fees, 20% of the backstop vault&apos;s profit and the launch pool&apos;s swap fee. The book is a capped beta on mainnet, so its fees are small for now. Every buy and burn will be listed on <Link href="/transparency" className="rb-cy">/transparency</Link>.
         </p>
 
         <div className="rb-center gap">
@@ -177,7 +177,7 @@ export default function Token() {
         </section>
 
         <p className="risk rb-mono rb-faint">
-          $ROPES can lose most or all of its value. Buybacks depend on revenue, and the book earns no real fees until mainnet. This page is not an offer to sell, not investment advice and not a promise of profit.
+          $ROPES can lose most or all of its value. Buybacks depend on revenue, and the book is a capped beta that earns small fees for now. This page is not an offer to sell, not investment advice and not a promise of profit.
         </p>
         <div style={{ height: 80 }} />
         <Footer />

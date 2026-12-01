@@ -7,7 +7,7 @@
  * one is moved over; class names are prefixed rb- so Tailwind never collides.
  */
 .rb {
-  --rb-bg: #04181c; --rb-bg2: #071317; --rb-panel: rgba(9, 26, 31, 0.78);
+  --rb-bg: #0a0f11; --rb-bg2: #0d1315; --rb-panel: rgba(18, 24, 27, 0.78);
   --rb-line: rgba(147, 217, 238, 0.16); --rb-line2: rgba(147, 217, 238, 0.28);
   --rb-ink: #f8f7f4; --rb-mute: rgba(248, 247, 244, 0.62); --rb-faint: rgba(248, 247, 244, 0.4);
   --rb-cyan: #34b7dd; --rb-cyan2: #93d9ee; --rb-gold: #c9a24a; --rb-gold2: #e2c27a;
@@ -15,7 +15,7 @@
   position: relative; min-height: 100vh; background: var(--rb-bg); color: var(--rb-ink);
   font-family: var(--font-sans), system-ui, sans-serif; -webkit-font-smoothing: antialiased; overflow-x: clip;
 }
-html:has(.rb), body:has(.rb) { background: #04181c; }
+html:has(.rb), body:has(.rb) { background: #0a0f11; }
 .rb a { color: inherit; text-decoration: none; }
 .rb .rb-mono { font-family: var(--font-mono), ui-monospace, monospace; }
 .rb .rb-num { font-variant-numeric: tabular-nums; }
@@ -39,10 +39,10 @@ html:has(.rb), body:has(.rb) { background: #04181c; }
 
 /* ---------- atoms ---------- */
 .rb-pill { display: inline-flex; align-items: center; gap: 9px; font: 500 13px var(--font-mono); color: var(--rb-ink); padding: 8px 14px; border-radius: 999px;
-  background: rgba(7, 19, 23, 0.6); border: 1px solid var(--rb-line2); backdrop-filter: blur(8px); white-space: nowrap; }
+  background: rgba(13, 19, 21, 0.6); border: 1px solid var(--rb-line2); backdrop-filter: blur(8px); white-space: nowrap; }
 .rb-pill.sm { padding: 5px 10px; font-size: 11px; }
 .rb-pill i { width: 7px; height: 7px; border-radius: 50%; background: var(--rb-cyan); box-shadow: 0 0 10px var(--rb-cyan); }
-.rb-btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; font: 500 15px var(--font-sans); color: #04181c; padding: 11px 20px; border-radius: 12px;
+.rb-btn { display: inline-flex; align-items: center; justify-content: center; gap: 10px; font: 500 15px var(--font-sans); color: #0a0f11; padding: 11px 20px; border-radius: 12px;
   background: linear-gradient(180deg, #6fcde8, #34b7dd); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25), 0 8px 30px rgba(52, 183, 221, 0.22); border: 0; cursor: pointer; white-space: nowrap; }
 .rb-btn:hover { filter: brightness(1.06); }
 .rb-btn.big { font-size: 18px; padding: 15px 26px; border-radius: 14px; }
@@ -50,7 +50,7 @@ html:has(.rb), body:has(.rb) { background: #04181c; }
 .rb-btn.ghost:hover { box-shadow: inset 0 0 0 1px var(--rb-cyan2); }
 .rb-kicker { font: 500 14px var(--font-mono); color: var(--rb-cyan2); letter-spacing: 0.01em; }
 .rb-panel { background: var(--rb-panel); border: 1px solid var(--rb-line); border-radius: 18px; backdrop-filter: blur(12px); }
-.rb-tabs { display: inline-flex; gap: 4px; padding: 4px; border-radius: 12px; background: rgba(7, 19, 23, 0.7); border: 1px solid var(--rb-line); }
+.rb-tabs { display: inline-flex; gap: 4px; padding: 4px; border-radius: 12px; background: rgba(13, 19, 21, 0.7); border: 1px solid var(--rb-line); }
 .rb-tabs button { font: 500 13px var(--font-mono); padding: 7px 12px; border-radius: 9px; color: var(--rb-mute); background: none; border: 0; cursor: pointer; }
 .rb-tabs button.on { background: rgba(52, 183, 221, 0.16); color: var(--rb-ink); box-shadow: inset 0 0 0 1px rgba(52, 183, 221, 0.45); }
 .rb-gridbg { position: absolute; inset: 0; pointer-events: none; opacity: 0.35;
@@ -61,12 +61,12 @@ html:has(.rb), body:has(.rb) { background: #04181c; }
 
 /* ---------- ticket ---------- */
 .rb-label { display: block; font: 500 12px var(--font-mono); color: var(--rb-faint); margin-bottom: 7px; }
-.rb-field { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; border-radius: 11px; background: rgba(4, 24, 28, 0.8);
+.rb-field { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; border-radius: 11px; background: rgba(13, 19, 21, 0.8);
   border: 1px solid var(--rb-line); font: 500 16px var(--font-sans); }
 .rb-field input { background: none; border: 0; outline: none; color: var(--rb-ink); font: inherit; width: 100%; font-variant-numeric: tabular-nums; }
 .rb-field small { font: 400 12px var(--font-mono); color: var(--rb-faint); white-space: nowrap; }
 .rb-field:focus-within { border-color: rgba(52, 183, 221, 0.6); }
-.rb-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 4px; border-radius: 12px; background: rgba(4, 24, 28, 0.8); border: 1px solid var(--rb-line); }
+.rb-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 4px; border-radius: 12px; background: rgba(13, 19, 21, 0.8); border: 1px solid var(--rb-line); }
 .rb-seg button { text-align: center; padding: 9px; border-radius: 9px; font: 600 14px var(--font-sans); color: var(--rb-mute); background: none; border: 0; cursor: pointer; }
 .rb-seg button.buy { background: rgba(63, 211, 160, 0.14); color: var(--rb-up); box-shadow: inset 0 0 0 1px rgba(63, 211, 160, 0.4); }
 .rb-seg button.sell { background: rgba(255, 107, 122, 0.14); color: var(--rb-down); box-shadow: inset 0 0 0 1px rgba(255, 107, 122, 0.4); }
@@ -124,7 +124,7 @@ html:has(.rb), body:has(.rb) { background: #04181c; }
 /* ---------- home (direction B) ---------- */
 .rb-home .sky { position: absolute; left: 0; right: 0; top: 0; height: 1300px; overflow: hidden; pointer-events: none; }
 .rb-home .sky img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 30%; opacity: 0.32; }
-.rb-home .sky::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(4, 24, 28, 0.5), var(--rb-bg) 92%); }
+.rb-home .sky::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(13, 19, 21, 0.5), var(--rb-bg) 92%); }
 .rb-home .hero { position: relative; text-align: center; padding: 70px 16px 0; }
 .rb-home .hero h1 { font: 500 104px/1 var(--font-sans); letter-spacing: -0.035em; margin-top: 18px; }
 .rb-home .hero p { margin: 24px auto 0; max-width: 700px; font: 400 22px/1.45 var(--font-sans); color: var(--rb-mute); }
@@ -219,7 +219,7 @@ body:has(.rb)::after { display: none; }
 .rb-trade .ticket { padding: 16px; display: grid; gap: 12px; border-bottom: 1px solid var(--rb-line); }
 .rb-trade .ticket .rb-field input:disabled { color: var(--rb-mute); }
 .rb-trade .ticket .rb-btn:disabled { cursor: not-allowed; filter: saturate(0.4) brightness(0.8); }
-.rb-trade .payoff svg { display: block; margin-top: 4px; border-radius: 8px; background: rgba(4, 24, 28, 0.6); }
+.rb-trade .payoff svg { display: block; margin-top: 4px; border-radius: 8px; background: rgba(13, 19, 21, 0.6); }
 .rb-btn.sm { font-size: 13px; padding: 7px 12px; border-radius: 10px; }
 .rb-btn:disabled { cursor: not-allowed; opacity: 0.55; }
 .rb-trade .rb-chain td.px.model { color: var(--rb-faint); font-style: italic; }
@@ -312,7 +312,7 @@ body:has(.rb)::after { display: none; }
 .rbar .rb-right { margin-left: auto; display: flex; gap: 10px; align-items: center; }
 .rbar .rb-links a { transition: color 120ms ease; }
 .rbar-menu { display: none; align-items: center; gap: 9px; height: 40px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--rb-line2);
-  background: rgba(9, 26, 31, 0.6); color: var(--rb-ink); font: 500 14px var(--font-sans); cursor: pointer; }
+  background: rgba(18, 24, 27, 0.6); color: var(--rb-ink); font: 500 14px var(--font-sans); cursor: pointer; }
 .rbar-burger { position: relative; width: 14px; height: 10px; display: inline-block; }
 .rbar-burger i { position: absolute; left: 0; right: 0; height: 1.5px; background: currentColor; border-radius: 2px; transition: transform 160ms ease, opacity 160ms ease; }
 .rbar-burger i:nth-child(1) { top: 0; } .rbar-burger i:nth-child(2) { top: 4.25px; } .rbar-burger i:nth-child(3) { top: 8.5px; }
@@ -320,7 +320,7 @@ body:has(.rb)::after { display: none; }
 .rbar-burger.x i:nth-child(2) { opacity: 0; }
 .rbar-burger.x i:nth-child(3) { transform: translateY(-4.25px) rotate(-45deg); }
 .rbar-sheet { position: absolute; right: 48px; top: calc(100% + 6px); width: min(420px, calc(100vw - 32px)); display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 10px;
-  background: #071a1f; border: 1px solid var(--rb-line2); border-radius: 16px; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55); z-index: 60;
+  background: #11171a; border: 1px solid var(--rb-line2); border-radius: 16px; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55); z-index: 60;
   animation: rbar-in 140ms ease-out; }
 .rbar.inset .rbar-sheet { right: 0; }
 .rbar-sheet a { padding: 14px 16px; border-radius: 12px; font: 500 16px var(--font-sans); color: var(--rb-mute); background: rgba(147, 217, 238, 0.04); }
@@ -410,12 +410,12 @@ body:has(.rb)::after { display: none; }
 .rb-ask { border-bottom: 1px solid var(--rb-line); background: linear-gradient(180deg, rgba(52, 183, 221, 0.05), transparent 70%); }
 .rb-ask .bar { display: flex; align-items: center; gap: 10px; padding: 10px 20px; }
 .rb-ask .tag { flex: none; font-size: 11px; color: var(--rb-gold2); padding: 4px 9px; border-radius: 999px; border: 1px solid rgba(201, 162, 74, 0.45); background: rgba(201, 162, 74, 0.08); }
-.rb-ask .bar input { flex: 1; min-width: 0; background: rgba(4, 24, 28, 0.8); border: 1px solid var(--rb-line2); border-radius: 10px; padding: 10px 13px; color: var(--rb-ink);
+.rb-ask .bar input { flex: 1; min-width: 0; background: rgba(13, 19, 21, 0.8); border: 1px solid var(--rb-line2); border-radius: 999px; padding: 10px 13px; color: var(--rb-ink);
   font: 400 14px var(--font-sans); outline: none; }
 .rb-ask .bar input:focus { border-color: rgba(52, 183, 221, 0.6); }
 .rb-ask .bar input::placeholder { color: var(--rb-faint); }
-.rb-ask .go { flex: none; font: 500 14px var(--font-sans); color: #04181c; padding: 10px 16px; border-radius: 10px; border: 0; cursor: pointer;
-  background: linear-gradient(180deg, #6fcde8, #34b7dd); }
+.rb-ask .go { flex: none; font: 500 14px var(--font-sans); color: #0a0f11; padding: 10px 18px; border-radius: 999px; border: 0; cursor: pointer;
+  background: #eef1f0; }
 .rb-ask .go:disabled { opacity: 0.45; cursor: default; }
 .rb-ask .fold { flex: none; background: none; border: 0; color: var(--rb-faint); font-size: 12px; cursor: pointer; padding: 6px; }
 .rb-ask .fold:hover { color: var(--rb-ink); }
@@ -491,3 +491,93 @@ body:has(.rb)::after { display: none; }
 .rb-proof table.powers td:first-child { min-width: 170px; }
 .rb-proof table.powers td:last-child { font-size: 13px; }
 .rb-proof .box > .stats { margin: 0 14px 6px; }
+
+/* =====================================================================
+ * v3 look (Dec 2026). Quieter and more exact: a near-black ground, solid
+ * borderless cards, Inter Tight headings in light weights with tight
+ * tracking, Inter text, small uppercase kickers and pill buttons. ROPES
+ * keeps its own cyan, gold rope and climber. This block only overrides the
+ * rules above, so deleting it restores the previous look.
+ * ===================================================================== */
+.rb, .rbar {
+  --rb-bg: #0a0f11; --rb-bg2: #0d1315; --rb-panel: #12181b; --rb-panel2: #171e21;
+  --rb-line: rgba(238, 241, 240, 0.08); --rb-line2: rgba(238, 241, 240, 0.16);
+  --rb-ink: #eef1f0; --rb-mute: #a9afb1; --rb-faint: #7d8486;
+  --rb-cyan: #34b7dd; --rb-cyan2: #8fd0e4;
+}
+.rb { font-family: var(--font-sans), system-ui, sans-serif; font-size: 15px; }
+html:has(.rb), body:has(.rb) { background: #0a0f11; }
+.rb h1, .rb h2, .rb h3, .rb .rb-h2 { font-family: var(--font-tight), var(--font-sans), sans-serif; }
+
+/* headings: light and tight */
+.rb-h2 { font: 300 58px/1.04 var(--font-tight); letter-spacing: -0.04em; margin-top: 14px; }
+.rb-home .hero h1 { font: 400 104px/0.92 var(--font-tight); letter-spacing: -0.055em; }
+.rb-home .hero p { font: 400 19px/1.55 var(--font-sans); color: var(--rb-mute); max-width: 640px; }
+.rb-home .uses h3 { font: 400 24px/1.2 var(--font-tight); letter-spacing: -0.03em; }
+.rb-home .uses p { font-size: 15px; line-height: 1.55; }
+.rb-home .proof h3 { font: 300 40px/1.05 var(--font-tight); letter-spacing: -0.04em; }
+.rb-home .proof strong { font: 300 52px/1 var(--font-tight); letter-spacing: -0.04em; }
+.rb-home .rail b { font: 300 28px var(--font-tight); letter-spacing: -0.03em; }
+.rb-token .hero h1 { font: 400 128px/0.92 var(--font-tight); letter-spacing: -0.055em; }
+.rb-token .hero p { font: 400 19px/1.55 var(--font-sans); }
+.rb-token .split strong { font: 300 56px/1 var(--font-tight); letter-spacing: -0.04em; }
+.rb-token .launch b, .rb-token .checks b, .rb-token .split b { font: 400 19px var(--font-tight); letter-spacing: -0.02em; }
+.rb-vault h1 { font: 300 clamp(34px, 4.6vw, 58px)/1.02 var(--font-tight); letter-spacing: -0.045em; }
+.rb-pnl h1 { font: 400 clamp(26px, 4vw, 40px)/1.12 var(--font-tight); letter-spacing: -0.035em; }
+.rb-trade .hdr .title { font: 400 22px var(--font-tight); letter-spacing: -0.03em; }
+.rb-vault .st b { font: 400 22px var(--font-tight); letter-spacing: -0.02em; }
+.rb-logo { font: 500 20px var(--font-tight); letter-spacing: -0.03em; }
+
+/* kickers: small, uppercase, quiet */
+.rb-kicker { font: 500 11.5px var(--font-sans); letter-spacing: 0.12em; text-transform: uppercase; color: var(--rb-faint); }
+
+/* cards: solid, no border, no blur */
+.rb-panel { background: var(--rb-panel); border: 0; border-radius: 18px; backdrop-filter: none; }
+.rb-home .uses .rb-panel, .rb-token .split .rb-panel, .rb-token .launch .rb-panel { border-radius: 18px; }
+.rb-home .proof.rb-panel, .rb-token .alloc.rb-panel { border-radius: 24px; }
+.rb-token .warn.rb-panel { border: 1px solid rgba(255, 107, 122, 0.28); }
+.rb-chip { background: var(--rb-panel); border-color: transparent; border-radius: 999px; }
+.rb-chip:hover { border-color: var(--rb-line2); }
+.rb-field, .rb-seg, .rb-tabs { background: var(--rb-bg2); border-color: var(--rb-line); }
+.rb-vault .stats { border-color: var(--rb-line); }
+
+/* buttons: pills. The main one is light; the second is quiet. */
+.rb-btn { font: 500 14px var(--font-sans); color: #0a0f11; padding: 11px 20px; border-radius: 999px; background: #eef1f0; box-shadow: none; }
+.rb-btn:hover { filter: none; background: #ffffff; }
+.rb-btn.big { font-size: 15px; padding: 13px 26px; border-radius: 999px; }
+.rb-btn.sm { border-radius: 999px; }
+.rb-btn.ghost { background: transparent; color: var(--rb-ink); box-shadow: inset 0 0 0 1px var(--rb-line2); }
+.rb-btn.ghost:hover { background: rgba(238, 241, 240, 0.05); box-shadow: inset 0 0 0 1px rgba(238, 241, 240, 0.28); }
+.rb-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.rb-pill { background: var(--rb-panel); border: 0; backdrop-filter: none; font: 500 12px var(--font-sans); color: var(--rb-mute); }
+.rb-pill.sm { font-size: 11px; }
+
+/* site bar: links centred, hairline under it */
+.rbar { font-family: var(--font-sans), system-ui, sans-serif; }
+.rbar .rb-links { position: absolute; left: 50%; transform: translateX(-50%); gap: 4px; font: 400 14px var(--font-sans); }
+.rbar .rb-links a { padding: 8px 14px; border-radius: 999px; }
+.rbar .rb-links a:hover { color: var(--rb-ink); }
+.rbar .rb-links a.on { color: var(--rb-ink); background: rgba(238, 241, 240, 0.06); }
+.rbar.tight { border-bottom-color: var(--rb-line); }
+.rbar-menu { border-radius: 999px; border-color: var(--rb-line2); background: var(--rb-panel); }
+.rbar-sheet { background: #11171a; border-color: var(--rb-line2); }
+.rbar-sheet a { background: rgba(238, 241, 240, 0.03); }
+.rbar-sheet a.on { background: rgba(238, 241, 240, 0.08); box-shadow: none; color: var(--rb-ink); }
+.rb-foot { font: 400 13px var(--font-sans); border-top-color: var(--rb-line); }
+
+/* the grid and sky sit further back */
+.rb-gridbg { opacity: 0.18; }
+.rb-home .sky img { opacity: 0.22; }
+.rb-home .sky::after { background: linear-gradient(180deg, rgba(10, 15, 17, 0.45), var(--rb-bg) 90%); }
+
+@media (max-width: 1180px) { .rbar .rb-links { position: static; transform: none; } }
+@media (max-width: 900px) {
+  .rb-h2 { font-size: 38px; }
+  .rb-home .hero h1 { font-size: 58px; line-height: 0.95; }
+  .rb-token .hero h1 { font-size: 76px; }
+  .rb-home .proof strong { font-size: 44px; }
+  .rb-home .hero p, .rb-token .hero p { font-size: 16.5px; }
+}
+/* `.rb a { color: inherit }` outranks .rb-btn, so the pill colours are restated at that weight. */
+.rb .rb-btn, .rbar .rb-btn, .rb a.rb-btn, .rbar a.rb-btn { color: #0a0f11; }
+.rb .rb-btn.ghost, .rbar .rb-btn.ghost, .rb a.rb-btn.ghost, .rbar a.rb-btn.ghost { color: var(--rb-ink); }
