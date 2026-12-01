@@ -341,10 +341,10 @@ mainnet fork test `contracts/test/fork/MainnetBeta.t.sol`):
   net deposit: USDC paid in minus paid out, floored at zero). Caps only stop
   money coming in: cancels, burns, settlement, redemption and claims always
   work, and lowering a cap never traps anyone. Vaults are marked exempt from the
-  wallet cap. Beta defaults: $10,000 / $2,000 / $500.
+  wallet cap. Beta caps (confirmed 1 Dec 2026): $10,000 / $2,000 / $500.
 - **Guardian.** May `pause()` new business at once. Only the owner unpauses.
 - **Vault deposit cap.** `BackstopVault.depositCap`: deposits may not lift NAV
-  above it; withdrawals are never limited by it. Beta default $5,000 per vault.
+  above it; withdrawals are never limited by it. Beta cap (confirmed): $5,000 per vault.
 - **KeeperOracle v2.** Guardians may `dispute` a posted price inside its
   10-minute window; it is then not final until the owner `resolve`s it (final at
   once). An operator post may not move more than `maxMoveBps` (default 20%) from
