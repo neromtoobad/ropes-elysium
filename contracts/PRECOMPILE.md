@@ -43,10 +43,12 @@ the path. With the precompile, the contract reads Hyperliquid itself.
 2. Read each market's asset index and `szDecimals` from Hyperliquid's `meta`
    (mainnet: BTC 0, ETH 1, HYPE 159; Hyperliquid testnet uses other indexes).
    Compare one read with Hyperliquid's API before deploying.
-3. Deploy the source and `PrecompileOracle(source, KeeperOracle, 10 s, 2_000 ms)`.
-4. The v1 book's oracle is fixed at deploy, so this is a **book v2**: a new
-   OptionsBook and vaults that point at the PrecompileOracle. v1 lists no new
-   series and keeps settling and redeeming its open ones until the last expires.
+3. Deploy the source adapter.
+4. Book v2 (the capped mainnet beta, see BOOK.md) already settles through a
+   PrecompileOracle that starts with no source and reads the KeeperOracle. On
+   precompile day the Safe calls `proposeSource(adapter)` and, 2 days later,
+   `acceptSource()`; expiries from then on are captured onchain. No new book.
+   (v1 on testnet has the KeeperOracle fixed in it and stays as it is.)
 5. The executor calls `capture` in the first block after every expiry (anyone
    else can too). /proof shows each captured price next to Hyperliquid's.
 

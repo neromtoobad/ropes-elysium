@@ -106,4 +106,112 @@ contract KeeperOracleTest is Test {
         o.setOwner(OP);
         assertEq(o.owner(), OP);
     }
+
+    /* ------------------------------------------------- v2: guardians, limit */
+
+    address constant GUARD = address(0x6A2D);
+
+    function _posted(uint128 price) internal {
+        vm.warp(expiry);
+        vm.prank(OP);
+        o.post(HYPE, expiry, price);
+    }
+
+    function test_guardian_dispute_holds_the_price_until_the_owner_resolves() public {
+        o.setGuardian(GUARD, true);
+        _posted(40e8);
+        vm.prank(address(0xBAD));
+        vm.expectRevert(KeeperOracle.NotGuardian.selector);
+        o.dispute(HYPE, expiry);
+
+        vm.prank(GUARD);
+        o.dispute(HYPE, expiry);
+        assertTrue(o.isDisputed(HYPE, expiry));
+        vm.prank(GUARD);
+        vm.expectRevert(KeeperOracle.AlreadyDisputed.selector);
+        o.dispute(HYPE, expiry);
+
+        // past the window, still not final while disputed
+        vm.warp(expiry + 1 days);
+        (, bool ready) = o.settlementPrice(HYPE, expiry);
+        assertFalse(ready);
+
+        vm.prank(GUARD);
+        vm.expectRevert(KeeperOracle.NotOwner.selector);
+        o.resolve(HYPE, expiry, 41e8);
+        o.resolve(HYPE, expiry, 41e8);
+        (uint128 p, bool r) = o.settlementPrice(HYPE, expiry);
+        assertEq(p, 41e8);
+        assertTrue(r);
+        vm.expectRevert(KeeperOracle.NotDisputed.selector);
+        o.resolve(HYPE, expiry, 42e8);
+    }
+
+    function test_resolved_price_is_final_at_once_and_cannot_be_corrected() public {
+        o.setGuardian(GUARD, true);
+        _posted(40e8);
+        vm.prank(GUARD);
+        o.dispute(HYPE, expiry);
+        o.resolve(HYPE, expiry, 40e8); // dispute rejected: same price
+        (uint128 p, bool ready) = o.settlementPrice(HYPE, expiry);
+        assertEq(p, 40e8);
+        assertTrue(ready); // inside the original window, final anyway
+        vm.expectRevert(KeeperOracle.WindowClosed.selector);
+        o.correct(HYPE, expiry, 45e8);
+        vm.prank(GUARD);
+        vm.expectRevert(KeeperOracle.AlreadyDisputed.selector);
+        o.dispute(HYPE, expiry);
+    }
+
+    function test_dispute_only_inside_the_window() public {
+        o.setGuardian(GUARD, true);
+        vm.prank(GUARD);
+        vm.expectRevert(KeeperOracle.NotPosted.selector);
+        o.dispute(HYPE, expiry);
+        _posted(40e8);
+        vm.warp(expiry + o.CORRECTION_WINDOW());
+        vm.prank(GUARD);
+        vm.expectRevert(KeeperOracle.WindowClosed.selector);
+        o.dispute(HYPE, expiry);
+        o.setGuardian(GUARD, false);
+        assertFalse(o.isGuardian(GUARD));
+    }
+
+    function test_operator_post_cannot_jump_past_the_move_limit() public {
+        _posted(40e8);
+        uint64 e2 = expiry + 300;
+        vm.warp(e2);
+        vm.prank(OP);
+        vm.expectRevert(KeeperOracle.MoveTooLarge.selector);
+        o.post(HYPE, e2, 48_00000001); // +20% and a bit
+        vm.prank(OP);
+        o.post(HYPE, e2, 48e8); // exactly +20%: allowed
+        // other underlyings have their own reference
+        vm.prank(OP);
+        o.post("BTC", e2, 60_000e8);
+        // the owner may post past the limit (fallback)
+        uint64 e3 = e2 + 300;
+        vm.warp(e3);
+        o.post(HYPE, e3, 10e8);
+        // after a day without posts there is no reference
+        uint64 e4 = e3 + 2 days;
+        vm.warp(e4);
+        vm.prank(OP);
+        o.post(HYPE, e4, 100e8);
+    }
+
+    function test_move_limit_setter() public {
+        vm.expectRevert(KeeperOracle.BadParam.selector);
+        o.setMaxMove(0);
+        vm.prank(OP);
+        vm.expectRevert(KeeperOracle.NotOwner.selector);
+        o.setMaxMove(500);
+        o.setMaxMove(500);
+        _posted(40e8);
+        uint64 e2 = expiry + 300;
+        vm.warp(e2);
+        vm.prank(OP);
+        vm.expectRevert(KeeperOracle.MoveTooLarge.selector);
+        o.post(HYPE, e2, 43e8); // +7.5% > 5%
+    }
 }

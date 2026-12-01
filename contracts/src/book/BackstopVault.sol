@@ -67,6 +67,8 @@ contract BackstopVault {
     uint256 public quoteQty = 100; // one option per side
     uint256 public maxPosition = 2_000; // 20 options net, per series
     uint256 public maxCommitted = 50_000e6; // tUSDC across all series
+    /// Beta: deposits may not lift NAV above this (withdrawals are never limited by it).
+    uint256 public depositCap = type(uint256).max;
     uint64 public maxStaleSecs = 10;
     uint64 public minTauSecs = 60; // stop quoting a minute before expiry
 
@@ -81,6 +83,7 @@ contract BackstopVault {
 
     event MarkPushed(uint128 mark, uint64 sourceMs);
     event SigmaSet(uint256 sigmaWad);
+    event DepositCapSet(uint256 cap);
     event ParamsSet(
         uint256 halfSpreadBps, uint256 quoteQty, uint256 maxPosition, uint256 maxCommitted, uint64 maxStaleSecs, uint64 minTauSecs
     );
@@ -103,6 +106,7 @@ contract BackstopVault {
     error TransferFailed();
     error Reentrancy();
     error OnlyBook();
+    error DepositCapReached();
 
     modifier onlyOwner() {
         if (msg.sender != owner) revert NotOwner();
@@ -144,6 +148,12 @@ contract BackstopVault {
     function setOperator(address next) external onlyOwner {
         operator = next;
         emit OperatorSet(next);
+    }
+
+    function setDepositCap(uint256 cap) external onlyOwner {
+        if (cap == 0) revert BadParam();
+        depositCap = cap;
+        emit DepositCapSet(cap);
     }
 
     function setParams(
@@ -434,6 +444,7 @@ contract BackstopVault {
         if (_tracked.length > 0) _fresh();
         uint256 n = nav();
         if (totalShares != 0 && n == 0) revert Insufficient();
+        if (n + assets > depositCap) revert DepositCapReached();
         minted = totalShares == 0 ? assets : (assets * totalShares) / n;
         if (minted == 0) revert Insufficient();
         totalShares += minted;

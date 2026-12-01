@@ -330,6 +330,43 @@ where the cap matters (capped call 2.08 vs uncapped 34.66).
   collateral — by design for v1.
 - Not audited.
 
+## v2: the capped mainnet beta (written, tested, not deployed yet)
+
+v1 as deployed on testnet is tagged `book-v1-testnet`. v2 changes, all covered
+by tests (`BookCaps`, `KeeperOracle`, `PrecompileOracle`, `Timelock`, and the
+mainnet fork test `contracts/test/fork/MainnetBeta.t.sol`):
+
+- **Caps in the book.** `capTotal` (escrow + locked collateral in the whole
+  book), `capSeries` (collateral in one series) and `capWallet` (one wallet's
+  net deposit: USDC paid in minus paid out, floored at zero). Caps only stop
+  money coming in: cancels, burns, settlement, redemption and claims always
+  work, and lowering a cap never traps anyone. Vaults are marked exempt from the
+  wallet cap. Beta defaults: $10,000 / $2,000 / $500.
+- **Guardian.** May `pause()` new business at once. Only the owner unpauses.
+- **Vault deposit cap.** `BackstopVault.depositCap`: deposits may not lift NAV
+  above it; withdrawals are never limited by it. Beta default $5,000 per vault.
+- **KeeperOracle v2.** Guardians may `dispute` a posted price inside its
+  10-minute window; it is then not final until the owner `resolve`s it (final at
+  once). An operator post may not move more than `maxMoveBps` (default 20%) from
+  its last post for that underlying within a day; bigger moves need the owner.
+- **PrecompileOracle in front.** The book settles from `PrecompileOracle`, which
+  starts with no source and reads straight through to the KeeperOracle. When
+  Elysium's read precompile is live, its source is proposed and accepted after
+  2 days, and expiries from then on are captured from Hyperliquid inside the
+  contract. No new book is needed for that switch.
+- **Timelock.** On mainnet the book and vaults are owned by `Timelock(Safe, 48h)`:
+  every owner action is queued in public and runs 48 hours later. The oracles
+  are owned by the Safe directly, so a dispute can be resolved the same day.
+- **Compiled with via-IR** (`foundry.toml`), which keeps OptionsBook under the
+  24 KB code-size limit with the new checks (23,676 bytes).
+- **BTC is not in the beta.** The smallest BTC option (0.1) locks about $6,000,
+  above the wallet and series caps. `DeployBookV2` lists HYPE and ETH by default.
+
+Deploy: `contracts/script/DeployBookV2.s.sol` (env documented in the file).
+Rehearsed against Elysium mainnet state (chain 99901, USDC
+`0xb47c4C8F73F009CC0C0d3f92B388d13E293F0B65`) with `--fork-url`, nothing
+broadcast: about 19.4M gas, ~0.02 HYPE at 1 Dec 2026 fees.
+
 ## Deploy
 
 ```

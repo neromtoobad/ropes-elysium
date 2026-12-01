@@ -207,6 +207,20 @@ contract OptionsBook is ERC1155Lite {
     uint256 public totalUnclaimed; // maker payouts whose transfer failed
     mapping(address => uint256) public unclaimed;
 
+    /// Beta caps (v2). Money can always leave; these only stop it coming in.
+    ///  - capTotal: escrowedUsdc + totalLocked may not rise above it;
+    ///  - capSeries: collateral locked in one series (LONG supply × max payout);
+    ///  - capWallet: one wallet's net deposit (USDC paid in minus paid out,
+    ///    floored at zero). Wallets the owner marks exempt (the vaults) skip it.
+    uint256 public capTotal = type(uint256).max;
+    uint256 public capSeries = type(uint256).max;
+    uint256 public capWallet = type(uint256).max;
+    mapping(address => bool) public capExempt;
+    mapping(address => uint256) public netDeposit;
+
+    /// May pause new business at once. Only the owner can unpause.
+    address public guardian;
+
     uint256 private _lock = 1;
 
     /* --------------------------------------------------------------- events */
@@ -218,6 +232,9 @@ contract OptionsBook is ERC1155Lite {
     event MinQtySet(uint256 minQty);
     event UnderlyingSet(bytes32 indexed underlying, bool allowed);
     event PausedSet(bool paused);
+    event GuardianSet(address guardian);
+    event CapsSet(uint256 capTotal, uint256 capSeries, uint256 capWallet);
+    event CapExemptSet(address indexed who, bool exempt);
 
     event SeriesCreated(
         uint256 indexed seriesId,
@@ -293,6 +310,10 @@ contract OptionsBook is ERC1155Lite {
     error InsufficientLong();
     error TransferFailed();
     error NoTransferToBook();
+    error NotGuardian();
+    error CapTotalReached();
+    error CapSeriesReached();
+    error CapWalletReached();
 
     /* ------------------------------------------------------------ modifiers */
 
@@ -309,6 +330,13 @@ contract OptionsBook is ERC1155Lite {
     modifier whenNotPaused() {
         if (paused) revert Paused();
         _;
+    }
+
+    /// After the call, escrow + locked collateral may not have risen above capTotal.
+    modifier capped() {
+        uint256 before = _exposure();
+        _;
+        _checkCapTotal(before);
     }
 
     modifier nonReentrant() {
@@ -378,6 +406,33 @@ contract OptionsBook is ERC1155Lite {
         emit PausedSet(p);
     }
 
+    /// The guardian (or the owner) can pause at once; only the owner unpauses.
+    function pause() external {
+        if (msg.sender != guardian && msg.sender != owner) revert NotGuardian();
+        paused = true;
+        emit PausedSet(true);
+    }
+
+    function setGuardian(address next) external onlyOwner {
+        guardian = next;
+        emit GuardianSet(next);
+    }
+
+    /// Caps in collateral units (6 decimals). Zero is not a cap; use a large
+    /// number to lift one. Lowering a cap never touches money already in.
+    function setCaps(uint256 total, uint256 perSeries, uint256 perWallet) external onlyOwner {
+        if (total == 0 || perSeries == 0 || perWallet == 0) revert BadParam();
+        capTotal = total;
+        capSeries = perSeries;
+        capWallet = perWallet;
+        emit CapsSet(total, perSeries, perWallet);
+    }
+
+    function setCapExempt(address who, bool exempt) external onlyOwner {
+        capExempt[who] = exempt;
+        emit CapExemptSet(who, exempt);
+    }
+
     /* =============================================================== series */
 
     function createSeries(bytes32 underlying, uint64 expiry, uint64 strike, bool isCall)
@@ -410,7 +465,7 @@ contract OptionsBook is ERC1155Lite {
 
     /// Write `qty` (hundredths of an option): lock qty × (K/1e4) tUSDC and
     /// receive qty LONG + qty SHORT.
-    function mint(uint256 seriesId, uint256 qty) external nonReentrant whenNotPaused {
+    function mint(uint256 seriesId, uint256 qty) external nonReentrant whenNotPaused capped {
         Series storage s = _tradable(seriesId);
         Ctx memory c;
         c.longId = seriesId << 1;
@@ -452,6 +507,7 @@ contract OptionsBook is ERC1155Lite {
         external
         nonReentrant
         whenNotPaused
+        capped
         returns (uint256 orderId, uint256 filled)
     {
         Series storage s = _tradable(seriesId);
@@ -467,6 +523,7 @@ contract OptionsBook is ERC1155Lite {
         external
         nonReentrant
         whenNotPaused
+        capped
         returns (uint256 filled, uint256 notional, uint256 fee)
     {
         Series storage s = _tradable(seriesId);
@@ -495,6 +552,7 @@ contract OptionsBook is ERC1155Lite {
         external
         nonReentrant
         whenNotPaused
+        capped
         returns (uint256 newOrderId, uint256 filled)
     {
         Order storage o = _orders[orderId];
@@ -517,6 +575,7 @@ contract OptionsBook is ERC1155Lite {
         external
         nonReentrant
         whenNotPaused
+        capped
         returns (uint256 orderId, uint256 filled)
     {
         Series storage s = _tradable(seriesId);
@@ -535,6 +594,7 @@ contract OptionsBook is ERC1155Lite {
         external
         nonReentrant
         whenNotPaused
+        capped
         returns (uint256 filled, uint256 netPaid)
     {
         Series storage s = _tradable(seriesId);
@@ -831,6 +891,7 @@ contract OptionsBook is ERC1155Lite {
         _balances[lid | 1][msg.sender] += qty;
         s.longSupply += uint128(qty);
         s.shortSupply += uint128(qty);
+        if (uint256(s.longSupply) * _unitCollateral(s) > capSeries) revert CapSeriesReached();
         totalLocked += amount;
         c.usdcIn += amount;
         uint256[] memory ids = new uint256[](2);
@@ -1124,11 +1185,15 @@ contract OptionsBook is ERC1155Lite {
 
     function _pull(address from, uint256 amount) internal {
         if (amount == 0) return;
+        uint256 n = netDeposit[from] + amount;
+        netDeposit[from] = n;
+        if (n > capWallet && !capExempt[from]) revert CapWalletReached();
         if (!collateral.transferFrom(from, address(this), amount)) revert TransferFailed();
     }
 
     function _send(address to, uint256 amount) internal {
         if (amount == 0) return;
+        _paidOut(to, amount);
         if (!collateral.transfer(to, amount)) revert TransferFailed();
     }
 
@@ -1138,12 +1203,28 @@ contract OptionsBook is ERC1155Lite {
     /// can never block everyone else's trades.
     function _payOrCredit(address to, uint256 amount) internal {
         if (amount == 0) return;
+        _paidOut(to, amount);
         (bool ok, bytes memory ret) =
             address(collateral).call(abi.encodeWithSelector(IERC20Book.transfer.selector, to, amount));
         if (ok && (ret.length == 0 || (ret.length >= 32 && abi.decode(ret, (bool))))) return;
         unclaimed[to] += amount;
         totalUnclaimed += amount;
         emit PaymentDeferred(to, amount);
+    }
+
+    function _exposure() internal view returns (uint256) {
+        return escrowedUsdc + totalLocked;
+    }
+
+    function _checkCapTotal(uint256 before) internal view {
+        uint256 afterwards = escrowedUsdc + totalLocked;
+        if (afterwards > before && afterwards > capTotal) revert CapTotalReached();
+    }
+
+    /// Lower a wallet's net deposit by what the book paid it (or credited it), floored at zero.
+    function _paidOut(address to, uint256 amount) internal {
+        uint256 n = netDeposit[to];
+        if (n != 0) netDeposit[to] = amount >= n ? 0 : n - amount;
     }
 
     function _shrink(uint256[] memory a, uint256 n) internal pure {

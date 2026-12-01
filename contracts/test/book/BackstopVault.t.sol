@@ -129,7 +129,7 @@ contract BackstopVaultTest is BookBase {
         _push(40e8);
         _requote(dayCall);
         (uint256 oldBid, uint256 oldAsk) = vault.quotes(dayCall);
-        vm.warp(block.timestamp + 5);
+        vm.warp(vm.getBlockTimestamp() + 5);
         _push(41e8);
         _requote(dayCall);
         assertEq(book.getOrder(oldBid).status, 3);
@@ -159,7 +159,7 @@ contract BackstopVaultTest is BookBase {
         assertEq(book.balanceOf(address(vault), _long(dayCall)), 100);
         assertEq(book.balanceOf(address(vault), _short(dayCall)), 100);
         // next requote burns the pair: net flat, collateral back
-        vm.warp(block.timestamp + 1);
+        vm.warp(vm.getBlockTimestamp() + 1);
         _push(40e8);
         uint256 v1 = usd.balanceOf(address(vault));
         _requote(dayCall);
@@ -175,7 +175,7 @@ contract BackstopVaultTest is BookBase {
         _requote(dayCall);
         vm.prank(ALICE);
         book.placeMarket(dayCall, true, 100, 700_000); // vault now net short 100
-        vm.warp(block.timestamp + 1);
+        vm.warp(vm.getBlockTimestamp() + 1);
         _push(40e8);
         _requote(dayCall);
         (uint256 apx,) = book.bestAsk(dayCall);
@@ -197,7 +197,7 @@ contract BackstopVaultTest is BookBase {
 
     function test_stale_mark_is_refused() public {
         _push(40e8);
-        vm.warp(block.timestamp + 11);
+        vm.warp(vm.getBlockTimestamp() + 11);
         uint256[] memory ids = new uint256[](1);
         ids[0] = dayCall;
         vm.prank(OP);
@@ -208,7 +208,7 @@ contract BackstopVaultTest is BookBase {
         vault.deposit(1_000e6);
         _push(40e8);
         _requote(dayCall);
-        vm.warp(block.timestamp + 11);
+        vm.warp(vm.getBlockTimestamp() + 11);
         vm.prank(LP2);
         vm.expectRevert(BackstopVault.StaleMark.selector);
         vault.deposit(1_000e6);
@@ -287,6 +287,25 @@ contract BackstopVaultTest is BookBase {
         assertLt(idle, vault.nav());
     }
 
+    function test_deposit_cap_limits_deposits_not_withdrawals() public {
+        vm.prank(LP2);
+        vm.expectRevert(BackstopVault.NotOwner.selector);
+        vault.setDepositCap(1);
+        vm.expectRevert(BackstopVault.BadParam.selector);
+        vault.setDepositCap(0);
+        vault.setDepositCap(105_000e6); // NAV is 100,000
+        vm.prank(LP2);
+        vm.expectRevert(BackstopVault.DepositCapReached.selector);
+        vault.deposit(5_000e6 + 1);
+        vm.prank(LP2);
+        uint256 minted = vault.deposit(5_000e6);
+        // a lower cap never traps anyone
+        vault.setDepositCap(1_000e6);
+        vm.prank(LP2);
+        vault.withdraw(minted);
+        assertEq(vault.shares(LP2), 0);
+    }
+
     function test_harvest_after_expiry() public {
         _push(40e8);
         _requote(dayCall);
@@ -336,7 +355,7 @@ contract BackstopVaultTest is BookBase {
         vm.prank(OP);
         vault.requote(ids);
         console.log("vault requote, 1 series, first time (writes + 2 orders)", vm.lastCallGas().gasTotalUsed);
-        vm.warp(block.timestamp + 1);
+        vm.warp(vm.getBlockTimestamp() + 1);
         _push(40_10000000);
         vm.cool(address(book));
         vm.cool(address(vault));

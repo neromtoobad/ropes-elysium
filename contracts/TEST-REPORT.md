@@ -56,6 +56,20 @@ cancelReplace 537 · cancel 531 · burnPair 523 · cancelExpired 521 · transfer
 buyAndBurn 512 · mint 510 · market 500 · redeem 484 · withdrawFees 484 ·
 setFees 476 · mintAndSell 467.
 
+## Book v2 (capped mainnet beta, not deployed yet)
+
+After this report's v1 run, book v2 was written on top (see BOOK.md, "v2"). Its
+suite, compiled with via-IR: **114 book tests pass** (the 90 above plus 24 new:
+9 for caps and the guardian, 5 for oracle disputes and the move limit, 2 for the
+precompile oracle without a source, 7 for the timelock, 1 for the vault deposit
+cap), and the whole repo's 156 tests pass. One more runs against a fork of
+Elysium **mainnet** with the real USDC contract
+(`FORK_MAINNET=1 forge test --match-path contracts/test/fork/MainnetBeta.t.sol`):
+write, trade, hit the wallet and series caps, guardian pause, cancel and burn
+while paused, settle through the keeper behind the precompile oracle, redeem
+everyone, unpause through the 48-hour timelock, with the book holding exactly
+what it owes at every check.
+
 ## Fuzz tests
 
 - `BackstopVault: testFuzz_pricing_is_bounded_and_parity_holds` (256 runs): for

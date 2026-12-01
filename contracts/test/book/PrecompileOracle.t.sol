@@ -199,7 +199,7 @@ contract PrecompileOracleTest is BookBase {
         po.proposeSource(next);
         vm.expectRevert(PrecompileOracle.TooEarly.selector);
         po.acceptSource();
-        vm.warp(block.timestamp + po.SOURCE_DELAY());
+        vm.warp(vm.getBlockTimestamp() + po.SOURCE_DELAY());
         po.acceptSource();
         assertEq(address(po.source()), address(next));
         (uint128 price,) = po.settlementPrice(HYPE, expiry);
@@ -210,7 +210,7 @@ contract PrecompileOracleTest is BookBase {
 
     function test_constructor_bounds() public {
         vm.expectRevert(PrecompileOracle.BadParam.selector);
-        new PrecompileOracle(IPriceSource(address(0)), keeper, WINDOW, STALE_MS);
+        new PrecompileOracle(IPriceSource(address(0)), ISettlementOracle(address(0)), WINDOW, STALE_MS);
         vm.expectRevert(PrecompileOracle.BadParam.selector);
         new PrecompileOracle(src, keeper, 0, STALE_MS);
         vm.expectRevert(PrecompileOracle.BadParam.selector);
@@ -308,5 +308,50 @@ contract PrecompileOracleTest is BookBase {
         (uint128 p,) = new HyperCorePxSource(at, u, idx, sz).read("X");
         // px / 10^(6 − sz) dollars == p / 1e8 dollars
         assertEq(uint256(p), uint256(px) * 10 ** (8 - (6 - uint256(szDecimals))));
+    }
+
+    /* ------------------------- v2: no source yet (before the precompile) */
+
+    function test_without_a_source_every_expiry_reads_the_keeper() public {
+        PrecompileOracle o = new PrecompileOracle(IPriceSource(address(0)), keeper, WINDOW, STALE_MS);
+        assertEq(o.sourceSince(), 0);
+        vm.warp(expiry);
+        vm.expectRevert(PrecompileOracle.NoSource.selector);
+        o.capture(HYPE, expiry);
+        vm.prank(OP);
+        keeper.post(HYPE, expiry, 41e8);
+        // no grace: as soon as the keeper's price is final, it is the price
+        vm.warp(expiry + keeper.CORRECTION_WINDOW());
+        (uint128 p, bool ready) = o.settlementPrice(HYPE, expiry);
+        assertTrue(ready);
+        assertEq(p, 41e8);
+    }
+
+    function test_turning_the_precompile_on_never_flips_an_earlier_expiry() public {
+        PrecompileOracle o = new PrecompileOracle(IPriceSource(address(0)), keeper, WINDOW, STALE_MS);
+        // an expiry settled by the keeper before the source exists
+        vm.warp(expiry);
+        vm.prank(OP);
+        keeper.post(HYPE, expiry, 41e8);
+        o.proposeSource(src);
+        vm.warp(vm.getBlockTimestamp() + o.SOURCE_DELAY());
+        o.acceptSource();
+        uint64 since = o.sourceSince();
+        assertEq(since, uint64(vm.getBlockTimestamp()));
+        // the old expiry still reads the keeper and cannot be captured
+        (uint128 p, bool ready) = o.settlementPrice(HYPE, expiry);
+        assertTrue(ready);
+        assertEq(p, 41e8);
+        src.set(HYPE, 99e8);
+        vm.expectRevert(PrecompileOracle.NoSource.selector);
+        o.capture(HYPE, expiry);
+
+        // a new expiry is captured from the source
+        uint64 e2 = since + 60;
+        vm.warp(e2);
+        assertEq(o.capture(HYPE, e2), 99e8);
+        (p, ready) = o.settlementPrice(HYPE, e2);
+        assertTrue(ready);
+        assertEq(p, 99e8);
     }
 }

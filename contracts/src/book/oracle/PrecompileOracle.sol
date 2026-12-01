@@ -27,6 +27,11 @@ import {IPriceSource} from "./IPriceSource.sol";
  * The owner can swap the price source only through a delay (SOURCE_DELAY), so a
  * new source is public for that long before it can price anything. A captured
  * price never changes. The owner cannot post, edit or veto a price.
+ *
+ * It may start with NO source (before the precompile is live): every expiry
+ * then reads straight through to the fallback oracle. Once a source is
+ * accepted, expiries from that moment on are captured; earlier ones keep
+ * reading the fallback, so no price ever flips from one oracle to the other.
  */
 contract PrecompileOracle is ISettlementOracle {
     uint64 public constant SOURCE_DELAY = 2 days;
@@ -45,6 +50,9 @@ contract PrecompileOracle is ISettlementOracle {
     ISettlementOracle public immutable fallbackOracle;
     uint64 public immutable captureWindow; // seconds after expiry a read may come from
     uint64 public immutable maxStalenessMs; // how far behind the block a read may be
+
+    /// Expiries at or after this time are priced by `source`; earlier ones by the fallback.
+    uint64 public sourceSince;
 
     IPriceSource public pendingSource;
     uint64 public pendingSourceAt; // when it may be accepted
@@ -67,6 +75,7 @@ contract PrecompileOracle is ISettlementOracle {
     error StaleRead();
     error BadPrice();
     error NothingPending();
+    error NoSource();
 
     modifier onlyOwner() {
         if (msg.sender != owner) revert NotOwner();
@@ -74,11 +83,13 @@ contract PrecompileOracle is ISettlementOracle {
     }
 
     constructor(IPriceSource _source, ISettlementOracle _fallback, uint64 _captureWindow, uint64 _maxStalenessMs) {
-        if (address(_source) == address(0)) revert BadParam();
+        // No source needs a fallback, or nothing could ever settle.
+        if (address(_source) == address(0) && address(_fallback) == address(0)) revert BadParam();
         if (_captureWindow == 0 || _captureWindow > 5 minutes) revert BadParam();
         if (_maxStalenessMs == 0 || _maxStalenessMs > 60_000) revert BadParam();
         owner = msg.sender;
         source = _source;
+        if (address(_source) != address(0)) sourceSince = uint64(block.timestamp);
         fallbackOracle = _fallback;
         captureWindow = _captureWindow;
         maxStalenessMs = _maxStalenessMs;
@@ -106,6 +117,7 @@ contract PrecompileOracle is ISettlementOracle {
         if (address(pendingSource) == address(0)) revert NothingPending();
         if (block.timestamp < pendingSourceAt) revert TooEarly();
         source = pendingSource;
+        sourceSince = uint64(block.timestamp);
         pendingSource = IPriceSource(address(0));
         pendingSourceAt = 0;
         emit SourceSet(address(source));
@@ -118,6 +130,7 @@ contract PrecompileOracle is ISettlementOracle {
     /// when a read is accepted.
     function capture(bytes32 underlying, uint64 expiry) external returns (uint128 price) {
         if (block.timestamp < expiry) revert TooEarly();
+        if (address(source) == address(0) || expiry < sourceSince) revert NoSource();
         bytes32 key = _key(underlying, expiry);
         if (_captures[key].capturedAt != 0) revert AlreadyCaptured();
 
@@ -144,7 +157,8 @@ contract PrecompileOracle is ISettlementOracle {
     function settlementPrice(bytes32 underlying, uint64 expiry) external view returns (uint128 price, bool ready) {
         Capture memory c = _captures[_key(underlying, expiry)];
         if (c.capturedAt != 0) return (c.price, true);
-        if (address(fallbackOracle) != address(0) && block.timestamp >= fallbackFrom(expiry)) {
+        if (address(fallbackOracle) == address(0)) return (0, false);
+        if (address(source) == address(0) || expiry < sourceSince || block.timestamp >= fallbackFrom(expiry)) {
             return fallbackOracle.settlementPrice(underlying, expiry);
         }
         return (0, false);
