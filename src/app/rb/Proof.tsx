@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import type { Proof as ProofData, Limits } from "@/lib/proof";
+import type { Proof as ProofData } from "@/lib/proof";
 import { BOOK, ORACLE, KEEPER_ORACLE, BOOK_V2, TIMELOCK, LENS, ASSETS } from "@/lib/book";
 import { COLLATERAL, EXPLORER, IS_MAINNET, CASH } from "@/lib/elysium";
 import { Nav, Footer } from "./Chrome";
@@ -74,8 +74,7 @@ export default function Proof() {
           <h1>Check every number.</h1>
           <p className="rb-mute">
             Everything on this page is read from the chain: the book&apos;s logs since it went live on {p?.since.date ?? (IS_MAINNET ? "1 Dec 2026" : "26 Nov 2026")}, and its contracts&apos; state right now. Each
-            settlement price is checked against the open of Hyperliquid&apos;s own 1-minute candle. Every row links to the transaction behind it. Wallets ROPES runs (the vaults,
-            the keeper, the owner) are counted apart.
+            settlement price is checked against the open of Hyperliquid&apos;s own 1-minute candle. Every row links to the transaction behind it.
           </p>
         </section>
 
@@ -110,81 +109,6 @@ export default function Proof() {
                 </b>
                 <small className="rb-faint">settled = had positions at expiry</small>
               </div>
-            </section>
-
-            <section className="stats">
-              <div className="st">
-                <span className="k rb-mono">premium traded</span>
-                <b>${usd(p.volume)}</b>
-                <small className="rb-faint">{p.fills} {p.fills === 1 ? "fill" : "fills"} · ${usd(p.fees, p.fees < 1 ? 4 : 2)} in fees</small>
-              </div>
-              <div className="st">
-                <span className="k rb-mono">wallets that traded</span>
-                <b>{p.wallets}</b>
-                <small className="rb-faint">not counting wallets ROPES runs</small>
-              </div>
-              <div className="st">
-                <span className="k rb-mono">volume with a vault on one side</span>
-                <b>{Math.round(p.houseShare * 100)}%</b>
-                <small className="rb-faint">the backstop quotes what nobody else does</small>
-              </div>
-              <div className="st">
-                <span className="k rb-mono">volume between outside wallets</span>
-                <b>${usd(p.outsideVolume)}</b>
-                <small className="rb-faint">neither side run by ROPES</small>
-              </div>
-            </section>
-
-            {p.limits && <LimitsPanel l={p.limits} admin={p.admin} />}
-
-            <section className="rb-panel box">
-              <div className="hd">
-                <span className="rb-kicker">vaults</span>
-                <Link href="/vault" className="rb-mono rb-cy">
-                  deposit →
-                </Link>
-              </div>
-              <table>
-                <thead>
-                  <tr>
-                    <th>market</th>
-                    <th>value now</th>
-                    <th>deposited</th>
-                    <th>withdrawn</th>
-                    <th>profit or loss</th>
-                    <th>share price</th>
-                    <th>contract</th>
-                  </tr>
-                </thead>
-                <tbody className="rb-mono rb-num">
-                  {p.vaults.map((v) => (
-                    <tr key={v.asset}>
-                      <td>{v.asset}</td>
-                      <td>${usd(v.nav)}</td>
-                      <td>
-                        {v.seededTx ? (
-                          <a className="rb-cy" href={tx(v.seededTx)} target="_blank" rel="noreferrer">
-                            ${usd(v.deposited)}
-                          </a>
-                        ) : (
-                          `$${usd(v.deposited)}`
-                        )}
-                      </td>
-                      <td>${usd(v.withdrawn)}</td>
-                      <td className={v.pnl > 0.005 ? "rb-up" : v.pnl < -0.005 ? "rb-down" : undefined}>
-                        {v.pnl < 0 ? "−" : ""}${usd(Math.abs(v.pnl))}
-                      </td>
-                      <td>{v.sharePrice.toFixed(5)}</td>
-                      <td>
-                        <a className="rb-cy" href={addr(v.address)} target="_blank" rel="noreferrer">
-                          {short(v.address)}
-                        </a>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-              <p className="pad rb-mono rb-faint">Profit or loss = value now (cash plus positions at the model price) minus net deposits. Share price started at 1.00000.</p>
             </section>
 
             <section className="rb-panel box">
@@ -349,110 +273,6 @@ const A = ({ a, tag }: { a: string; tag?: string }) => (
  * from the contracts — so a user can see what can change, who can change it,
  * and how much warning they get.
  */
-function LimitsPanel({ l, admin }: { l: Limits; admin: ProofData["admin"] }) {
-  const tl = l.timelock;
-  const ownerIsTl = !!tl && l.owner.toLowerCase() === tl.address.toLowerCase();
-  const wait = ownerIsTl ? `after a public ${tl!.delayH}-hour wait` : "at once (no timelock yet)";
-  const pct = l.caps.total ? Math.min(100, (l.used / l.caps.total) * 100) : null;
-  const rows: [string, React.ReactNode, string][] = [
-    ["Pause new trades", <>guardian <A a={l.guardian} /> or owner</>, "At once. Exits (cancel, burn, settle, redeem, claim) keep working while paused."],
-    ["Unpause", <>owner</>, wait],
-    ["Change caps, fees, listings, vault limits", <>owner</>, wait],
-    ["Move funds out of the book", <>nobody</>, "No function exists for it. Collected fees go to the fee recipient; every other dollar leaves only to the holder of the option or order it backs."],
-    ["Post a settlement price", <>keeper <A a={l.keeper.operator} /></>, `One per expiry, at most ${l.keeper.maxMovePct}% from the last; final after ${l.keeper.windowMin} min.`],
-    ["Stop a price from becoming final", <>guardians</>, `Inside the ${l.keeper.windowMin}-minute window. The keeper oracle's owner then sets the final price.`],
-    ["Correct or resolve a price", <>oracle owner <A a={l.keeper.owner} /></>, "Correct only inside the window; resolve only a disputed price. Every change is an onchain event, listed below."],
-    ["Switch the price source to HyperCore", <>source owner <A a={l.source.owner} /></>, "After a 2-day public delay. Only expiries after the switch are affected; a captured price never changes."],
-  ];
-  return (
-    <section className="rb-panel box">
-      <div className="hd">
-        <span className="rb-kicker">beta limits and admin powers</span>
-        <span className={`rb-mono ${l.paused ? "rb-down" : "rb-up"}`}>{l.paused ? "paused" : "open"}</span>
-      </div>
-      <section className="stats">
-        <div className="st">
-          <span className="k rb-mono">whole book</span>
-          <b>{money(l.caps.total)}</b>
-          <small className="rb-faint">
-            ${usd(l.used, 0)} in use{pct !== null ? ` · ${pct.toFixed(0)}%` : ""}
-          </small>
-        </div>
-        <div className="st">
-          <span className="k rb-mono">one series</span>
-          <b>{money(l.caps.series)}</b>
-          <small className="rb-faint">collateral in a single call or put</small>
-        </div>
-        <div className="st">
-          <span className="k rb-mono">one wallet</span>
-          <b>{money(l.caps.wallet)}</b>
-          <small className="rb-faint">net {CASH} a wallet has put in</small>
-        </div>
-        <div className="st">
-          <span className="k rb-mono">price source</span>
-          <b>{l.source.live ? "HyperCore" : "keeper"}</b>
-          <small className="rb-faint">
-            {l.source.live
-              ? `onchain since ${new Date(l.source.since * 1000).toISOString().slice(0, 10)}`
-              : l.source.pending
-                ? `switch to HyperCore allowed from ${new Date(l.source.pendingAt * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC`
-                : "until Elysium's precompile is live"}
-          </small>
-        </div>
-      </section>
-      <table className="powers">
-        <thead>
-          <tr>
-            <th>power</th>
-            <th>who</th>
-            <th>how</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map(([what, who, how]) => (
-            <tr key={what}>
-              <td>{what}</td>
-              <td>{who}</td>
-              <td className="rb-mute">{how}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p className="pad rb-mono rb-faint">
-        owner of the book and vaults: <A a={l.owner} tag={ownerIsTl ? `timelock ${short(l.owner)}` : short(l.owner)} />
-        {tl ? (
-          <>
-            {" "}· timelock admin: <A a={tl.admin} /> · delay {tl.delayH} h
-          </>
-        ) : null}
-      </p>
-      {admin.length > 0 && (
-        <table>
-          <thead>
-            <tr>
-              <th>admin log</th>
-              <th>tx</th>
-            </tr>
-          </thead>
-          <tbody className="rb-mono">
-            {admin.map((a) => (
-              <tr key={`${a.tx}:${a.what}`}>
-                <td>{a.what}</td>
-                <td>
-                  <a className="rb-cy" href={tx(a.tx)} target="_blank" rel="noreferrer">
-                    {short(a.tx)}
-                  </a>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-    </section>
-  );
-}
-
-/** Hyperliquid prices carry five significant figures. */
 function fmtPx(n: number) {
   return n.toFixed(Math.max(0, 4 - Math.floor(Math.log10(Math.abs(n) || 1))));
 }
