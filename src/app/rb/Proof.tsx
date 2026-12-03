@@ -155,6 +155,7 @@ export default function Proof() {
               </p>
             </section>
 
+            {p.recent.length > 0 && (
             <section className="rb-panel box">
               <div className="hd">
                 <span className="rb-kicker">latest fills</span>
@@ -195,6 +196,7 @@ export default function Proof() {
                 <p className="pad rb-mono rb-faint">No fills yet.</p>
               )}
             </section>
+            )}
           </>
         )}
 
