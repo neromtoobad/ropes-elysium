@@ -72,12 +72,47 @@ export function toE8(s: string): bigint {
 /** The live mid for `asset`. Throws if Hyperliquid does not list it. */
 export async function readMark(asset: string): Promise<Mark> {
   const { coin, mult } = feedOf(asset);
-  const dex = dexOf(coin);
-  const mids = await info<Record<string, string>>(dex ? { type: "allMids", dex } : { type: "allMids" });
+  const { mids, at } = await allMids(dexOf(coin));
   const raw = mids[coin];
   if (!raw) throw new Error(`hyperliquid lists no mid for ${asset}`);
   const s = scaleStr(raw, mult);
-  return { price: Number(s), raw: toE8(s), sourceMs: BigInt(Date.now()) };
+  return { price: Number(s), raw: toE8(s), sourceMs: BigInt(at) };
+}
+
+/**
+ * allMids, shared. One response carries every market on a dex, so every
+ * readMark in the same couple of seconds reuses it (HYPE and 100KNTQ used to
+ * fetch it twice a tick). Hyperliquid rate-limits by IP, and Railway's egress
+ * IP is shared, so 429s came in bursts at the top of most hours. On a failed
+ * read a copy up to MIDS_GRACE_MS old is still served, stamped with the time
+ * it was actually read, so the vault's own staleness check still applies.
+ */
+const MIDS_TTL_MS = 2_000;
+const MIDS_GRACE_MS = 5_000; // under the vault's 10 s maxStaleSecs, with room for a block
+const midsCache = new Map<string, { mids: Record<string, string>; at: number }>();
+const midsInFlight = new Map<string, Promise<{ mids: Record<string, string>; at: number }>>();
+
+async function allMids(dex?: string): Promise<{ mids: Record<string, string>; at: number }> {
+  const k = dex ?? "";
+  const hit = midsCache.get(k);
+  if (hit && Date.now() - hit.at < MIDS_TTL_MS) return hit;
+  let p = midsInFlight.get(k);
+  if (!p) {
+    p = info<Record<string, string>>(dex ? { type: "allMids", dex } : { type: "allMids" })
+      .then((mids) => {
+        const v = { mids, at: Date.now() };
+        midsCache.set(k, v);
+        return v;
+      })
+      .finally(() => midsInFlight.delete(k));
+    midsInFlight.set(k, p);
+  }
+  try {
+    return await p;
+  } catch (err) {
+    if (hit && Date.now() - hit.at < MIDS_GRACE_MS) return hit;
+    throw err;
+  }
 }
 
 type Candle = { t: number; T: number; o: string; c: string; h: string; l: string };
