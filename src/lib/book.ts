@@ -37,6 +37,14 @@ export const BOOK_V2 = KEEPER_ORACLE.toLowerCase() !== ORACLE.toLowerCase();
 export const TIMELOCK = ((process.env.NEXT_PUBLIC_BOOK_TIMELOCK ?? "").trim() || zeroAddress) as `0x${string}`;
 /** Read-only batcher (contracts/src/book/BookLens.sol), 30 Nov 2026. */
 export const LENS = addr(process.env.NEXT_PUBLIC_BOOK_LENS, "0x5666069b38dAA9393503Dd4473150bAC632A0444");
+/**
+ * Duels (contracts/src/book/Duels.sol): one person against one person on where
+ * a price ends, settled on ORACLE. Empty until deployed: the keeper and the
+ * /duel pages switch themselves off without it.
+ */
+export const DUELS = ((process.env.NEXT_PUBLIC_DUELS ?? "").trim() || zeroAddress) as `0x${string}`;
+export const DUELS_ON = DUELS !== zeroAddress;
+
 /* ------------------------------------------------------------ underlyings */
 
 /**
@@ -382,3 +390,26 @@ export interface SeriesQuote extends SeriesInfo {
   asks: Level[];
   fair: number | null; // the vault's model, dollars per option
 }
+
+/** Duels.sol. State: 0 none, 1 open, 2 taken, 3 settled, 4 cancelled, 5 voided. */
+export const duelsAbi = parseAbi([
+  "struct Duel { address maker; uint64 expiry; uint64 takeBy; bool makerAbove; uint8 state; address taker; address only; bytes32 underlying; uint128 strike; uint128 settlePrice; uint96 makerStake; uint96 takerStake; }",
+  "function create(bytes32 underlying, uint64 expiry, uint128 strike, bool makerAbove, uint96 makerStake, uint96 takerStake, uint64 takeBy, address only) returns (uint256 id)",
+  "function take(uint256 id)",
+  "function cancel(uint256 id)",
+  "function settle(uint256 id)",
+  "function voidDuel(uint256 id)",
+  "function duelCount() view returns (uint256)",
+  "function getDuel(uint256 id) view returns (Duel)",
+  "function feeBps() view returns (uint16)",
+  "function maxStake() view returns (uint96)",
+  "function paused() view returns (bool)",
+  "function underlyingAllowed(bytes32) view returns (bool)",
+  "event DuelCreated(uint256 indexed id, address indexed maker, bytes32 indexed underlying, uint64 expiry, uint128 strike, bool makerAbove, uint96 makerStake, uint96 takerStake, uint64 takeBy, address only)",
+  "event DuelTaken(uint256 indexed id, address indexed taker)",
+  "event DuelSettled(uint256 indexed id, address indexed winner, uint128 price, uint256 payout, uint256 fee)",
+  "error NotOwner()", "error NotGuardian()", "error Paused()", "error BadParam()", "error NotAllowed()", "error BadState()",
+  "error TooLate()", "error TooEarly()", "error NotYours()", "error NotReady()", "error TransferFailed()",
+]);
+export const DUEL_STATE = ["none", "open", "taken", "settled", "cancelled", "voided"] as const;
+export type DuelState = (typeof DUEL_STATE)[number];

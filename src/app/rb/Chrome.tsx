@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { IS_MAINNET } from "@/lib/elysium";
+import { DUELS_ON } from "@/lib/book";
 
 /** A live price from /api/price (Hyperliquid mark + realised volatility). Polls every 3 s; HYPE unless told otherwise. */
 export interface Price {
@@ -52,6 +53,7 @@ export function useNow() {
 const PRIMARY: { href: string; label: string; match?: string }[] = IS_MAINNET
   ? [
       { href: "/trade", label: "Trade" },
+      ...(DUELS_ON ? [{ href: "/duel", label: "Duels", match: "/d" }] : []),
       { href: "/vault", label: "Vault" },
       { href: "/proof", label: "Proof" },
       { href: "/risk", label: "Risks" },
@@ -59,6 +61,7 @@ const PRIMARY: { href: string; label: string; match?: string }[] = IS_MAINNET
     ]
   : [
       { href: "/trade", label: "Trade" },
+      ...(DUELS_ON ? [{ href: "/duel", label: "Duels", match: "/d" }] : []),
       { href: "/vault", label: "Vault" },
       { href: "/play", label: "Climb" },
       { href: "/leaders", label: "Leaders" },
@@ -81,7 +84,7 @@ const ALL = IS_MAINNET
 
 function isOn(path: string, l: { href: string; match?: string }) {
   const m = l.match ?? l.href;
-  return m === "/" ? path === "/" : path === m || path.startsWith(m + "/");
+  return m === "/" ? path === "/" : path === m || path.startsWith(m + "/") || path === l.href;
 }
 
 /**

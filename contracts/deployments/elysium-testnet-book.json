@@ -35,5 +35,18 @@
     "maxCommitted_tUSDC": 50000,
     "seed_tUSDC": 60000
   },
-  "BTC_ETH_addedAt": "2026-12-01"
+  "BTC_ETH_addedAt": "2026-12-01",
+  "Duels": "0x2Befeae9f7337453186190ce822AEA7B97ac43eA",
+  "Duels_deployedAt": "2026-12-03",
+  "Duels_params": {
+    "oracle": "0xFdEA1f8729F4b6f365F5D141A96183881eD8405c",
+    "feeBps": 100,
+    "maxStakePerSide": 1000,
+    "underlyings": [
+      "HYPE",
+      "BTC",
+      "ETH"
+    ],
+    "owner": "0xD6B5Adf4eE823f5B77917022742f2CA0e239CF01"
+  }
 }

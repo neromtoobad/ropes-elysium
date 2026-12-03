@@ -19,6 +19,8 @@
  *   2b. capture      v2, once a HyperCore price source is accepted: call
  *                    PrecompileOracle.capture in the first seconds after each
  *                    expiry, so the price is read onchain and no post is needed.
+ *   2c. duels        settle taken duels once their price is final, refund
+ *                    untaken ones after takeBy (Duels.sol; off without NEXT_PUBLIC_DUELS)
  *   3. vaults        requote the series traders are looking at (on demand —
  *                    a timer over every series would burn ~3 HYPE a day),
  *                    pull quotes from series nobody is watching, harvest
@@ -36,6 +38,7 @@ import { readMark, candleOpen, sigmaWad, type Mark } from "../lib/hyperliquid";
 import {
   BOOK, ORACLE, KEEPER_ORACLE, BOOK_V2, ASSETS, KINDS, bookAbi, oracleAbi, keeperV2Abi, precompileOracleAbi,
   vaultAbi, assetOf, assetFromB32, targetExpiries, strikeGrid, strikeE8, type Asset,
+  DUELS, DUELS_ON, duelsAbi,
 } from "../lib/book";
 
 const log = (...a: unknown[]) => console.log(new Date().toISOString().slice(11, 19), "[book]", ...a);
@@ -72,6 +75,11 @@ const blocked = new Map<string, number>();
 const BLOCKED_RECHECK_MS = 10 * 60_000;
 /** v2: (asset:expiry) already captured onchain, or past its capture window. */
 const captureDone = new Set<string>();
+/** Duels still in play (open or taken), by id. Settled, cancelled and voided ones drop out. */
+interface DuelMem { id: number; asset: Asset; expiry: number; takeBy: number; state: number; checkedAt: number }
+const duels = new Map<number, DuelMem>();
+let duelsScanned = 0;
+const DUEL_RECHECK_MS = 30_000;
 let srcCache: { since: number; on: boolean; window: number; at: number } | null = null;
 let lastTopupAt = 0;
 let lastRun = 0;
@@ -219,7 +227,7 @@ async function roll(asset: Asset, spot: number, viewing: Set<string>, budget: { 
 async function settle(budget: { tx: number }) {
   const now = Math.floor(Date.now() / 1000);
   const due = new Map<string, { asset: Asset; expiry: number }>();
-  for (const s of series.values()) {
+  for (const s of priced()) {
     const k = `${s.asset}:${s.expiry}`;
     if (s.expiry <= now - 2 && !posted.has(k)) due.set(k, { asset: s.asset, expiry: s.expiry });
   }
@@ -258,6 +266,70 @@ async function settle(budget: { tx: number }) {
       posted.add(k);
       blocked.delete(k);
       log(`settlement ${iso(expiry)}Z ${asset} ${open.price} (final in 10 min)`);
+    }
+  }
+}
+
+/** Every (asset, expiry) that needs a settlement price: each listed series and each taken duel. */
+function* priced(): Generator<{ asset: Asset; expiry: number }> {
+  yield* series.values();
+  for (const d of duels.values()) if (d.state === 2) yield d;
+}
+
+/* ------------------------------------------------------------ duels */
+
+/** Learn new duels (one read each) and keep the ones still in play. */
+async function scanDuels() {
+  const count = Number(await publicClient.readContract({ address: DUELS, abi: duelsAbi, functionName: "duelCount" }));
+  if (duelsScanned === 0) duelsScanned = Math.max(0, count - 500);
+  for (let id = duelsScanned; id < count; id++) {
+    const d = await publicClient.readContract({ address: DUELS, abi: duelsAbi, functionName: "getDuel", args: [BigInt(id)] });
+    const asset = assetFromB32(d.underlying);
+    if (!asset || d.state > 2) continue;
+    duels.set(id, { id, asset, expiry: Number(d.expiry), takeBy: Number(d.takeBy), state: d.state, checkedAt: 0 });
+  }
+  duelsScanned = count;
+}
+
+/**
+ * 2c. Pay out duels. Anyone may call these; the keeper makes sure someone does.
+ *   taken, price final  → settle: the winner is paid (or both refunded on a tie)
+ *   open, past takeBy   → cancel: the maker's stake goes back
+ *   taken, no price 3 days after expiry → void: both refunded
+ * Runs before the daily gas cap is checked: these move users' money home.
+ */
+async function payDuels(budget: { tx: number }) {
+  const now = Math.floor(Date.now() / 1000);
+  for (const d of [...duels.values()].sort((a, b) => a.expiry - b.expiry)) {
+    if (budget.tx <= 0) return;
+    const takenDue = now >= d.expiry + 600; // the earliest a posted price is final
+    const openDue = now > d.takeBy;
+    if (!takenDue && !openDue) continue;
+    if (Date.now() - d.checkedAt < DUEL_RECHECK_MS) continue;
+    d.checkedAt = Date.now();
+    const cur = await publicClient.readContract({ address: DUELS, abi: duelsAbi, functionName: "getDuel", args: [BigInt(d.id)] });
+    d.state = cur.state;
+    if (cur.state > 2) {
+      duels.delete(d.id);
+      continue;
+    }
+    if (cur.state === 1) {
+      if (!openDue) continue;
+      budget.tx--;
+      if (await send(() => wallet().writeContract({ address: DUELS, abi: duelsAbi, functionName: "cancel", args: [BigInt(d.id)] }), `duel ${d.id} refund`)) {
+        duels.delete(d.id);
+        log(`duel ${d.id}: nobody took it, stake refunded to the maker`);
+      }
+      continue;
+    }
+    if (!takenDue) continue;
+    const [, ready] = await publicClient.readContract({ address: ORACLE, abi: oracleAbi, functionName: "settlementPrice", args: [assetOf(d.asset).b32, BigInt(d.expiry)] });
+    const fn = ready ? "settle" : now >= d.expiry + 3 * 86_400 ? "voidDuel" : null;
+    if (!fn) continue;
+    budget.tx--;
+    if (await send(() => wallet().writeContract({ address: DUELS, abi: duelsAbi, functionName: fn, args: [BigInt(d.id)] }), `duel ${d.id} ${fn}`)) {
+      duels.delete(d.id);
+      log(`duel ${d.id} ${d.asset} ${iso(d.expiry)}Z: ${fn === "settle" ? "settled, winner paid" : "no price in 3 days, both refunded"}`);
     }
   }
 }
@@ -309,7 +381,7 @@ async function captureDue() {
   const src = await priceSource();
   if (!src.on) return;
   const now = Math.floor(Date.now() / 1000);
-  for (const s of series.values()) {
+  for (const s of priced()) {
     const k = `${s.asset}:${s.expiry}`;
     if (captureDone.has(k) || s.expiry < src.since || s.expiry > now) continue;
     if (now >= s.expiry + src.window) {
@@ -481,7 +553,7 @@ export async function bookTick(climbBusy = false) {
   if (enabled === null) {
     enabled = process.env.BOOK_JOBS !== "0";
     if (enabled) {
-      log(`book ${BOOK} · oracle ${ORACLE}${BOOK_V2 ? ` (keeper ${KEEPER_ORACLE})` : ""} · vaults ${ASSETS.map((a) => `${a.sym} ${a.vault ?? "none"}`).join(", ")}`);
+      log(`book ${BOOK} · oracle ${ORACLE}${BOOK_V2 ? ` (keeper ${KEEPER_ORACLE})` : ""} · vaults ${ASSETS.map((a) => `${a.sym} ${a.vault ?? "none"}`).join(", ")}${DUELS_ON ? ` · duels ${DUELS}` : ""}`);
       if (IS_MAINNET && !BOOK_V2) log("ALERT mainnet without a v2 book: set NEXT_PUBLIC_BOOK_KEEPER_ORACLE");
     }
   }
@@ -506,7 +578,9 @@ export async function bookTick(climbBusy = false) {
     // seeding is one-off and mint-heavy: one vault at a time, a few transactions a tick
     const unseeded = ASSETS.find((a) => a.vault && !memOf(a.sym).seeded);
     if (unseeded) await seedVault(unseeded.sym);
+    if (DUELS_ON) await scanDuels();
     await settle(budget);
+    if (DUELS_ON) await payDuels(budget);
     if (IS_MAINNET && Date.now() - lastBalanceCheck > 3600_000) {
       lastBalanceCheck = Date.now();
       const bal = await publicClient.getBalance({ address: HOUSE });
