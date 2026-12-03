@@ -6,6 +6,7 @@ import { useState } from "react";
 import { EXPIRIES as ALL_EXPIRIES, BOOK_EXPIRIES, quote, countdown, secondsToExpiry, expiresAt, px, type Expiry } from "@/lib/options";
 import { Nav, Footer, usePrice, useNow } from "./Chrome";
 import { Ladder } from "./Ladder";
+import { Stack, Machine, Build } from "./Machine";
 
 const EXPIRIES = IS_MAINNET ? BOOK_EXPIRIES : ALL_EXPIRIES;
 
@@ -109,6 +110,13 @@ export default function Home({ rounds }: { rounds: number | null }) {
         </div>
         <Uses spot={price?.price ?? null} sigma={price?.sigma ?? null} />
 
+        {IS_MAINNET && (
+          <>
+            <Stack />
+            <Machine />
+          </>
+        )}
+
         {IS_MAINNET ? (
           <section className="proof rb-panel">
             <div>
@@ -150,6 +158,8 @@ export default function Home({ rounds }: { rounds: number | null }) {
             </div>
           </section>
         )}
+
+        {IS_MAINNET && <Build />}
 
         <div style={{ height: 110 }} />
         <Footer />
